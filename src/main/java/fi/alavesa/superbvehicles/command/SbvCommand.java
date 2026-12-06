@@ -221,6 +221,7 @@ public final class SbvCommand {
         double before = v.health;
         v.health = amount < 0 ? v.maxHealth() : Math.min(v.maxHealth(), v.health + amount);
         if (v.wreck) { v.wreck = false; v.wreckTicks = 0; v.lastState = ""; }
+        v.parts.repair();
         plugin.messages().send(sender(c), "repaired", Messages.str("name", v.displayName()), Messages.num("amount", v.health - before));
         return 1;
     }

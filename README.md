@@ -86,6 +86,8 @@ throttle press (`physics.auto-start`) and stops when the vehicle sits empty for 
 | `gear_*` | fold when the gear is raised (planes) |
 | `flap_*`, `aileron_*`, `elevator`, `rudder` | control surfaces (`steer` is not moved since 0.3.0) |
 | `dmg1_*`, `dmg2_*` | shown below 66% / 33% health; `intact_*` hidden when damaged; `wreck_*` shown when destroyed |
+| `door_*`, `hood` / `bonnet`, `trunk` / `boot` / `tailgate` | hinged parts (0.9.0): a click box each, right-click swings them about the bone pivot; open at speed they tear off |
+| `windshield` / `windscreen`, `window_*`, `rear_window`, `glass_*` | panes with their own health (0.9.0): crack on the first bullet, shatter at zero |
 | `hitbox_*` | invisible box(es) defining the collision hull (else the model bounds) |
 | locators `seat_*`, `muzzle_*`, `exhaust`, `wheel_*` | seats, muzzles, exhaust smoke, wheel centres |
 
@@ -132,6 +134,46 @@ Hitting a block hurts the vehicle by the speed the hit takes away (`physics.cras
 paths are free) taken faster than `curb-speed` (8 blocks/s) are curb strikes: damage and a loss of speed. Vehicles hurt
 and shove mobs, players and other vehicles in their way (`physics.ram.*`, `physics.crash.ram-damage`); the heavier
 vehicle wins. Below 20% health the engine loses power and the vehicle burns; at zero it explodes into a wreck.
+
+### Doors, hood and trunk (0.9.0)
+
+Bones named `door_*`, `hood` (`bonnet`) and `trunk` (`boot`, `tailgate`) are hinged parts. Each gets an invisible
+click box that follows the part; right-click it to open or close (CLOSED -> OPENING -> OPEN -> CLOSING -> CLOSED,
+`doors.swing-ticks` 10 ticks, eased). Doors swing about the bone pivot on the vertical axis by `doors.open-angle` (65
+degrees) outward - put the pivot on the hinge edge; which way is "outward" follows from where the panel lies relative
+to the pivot and the hull centre. The hood and trunk lid lift about the lateral axis by `doors.lid-angle` (45). A door
+window is a `window_*` bone INSIDE the door bone, so it swings along.
+
+Drive faster than `doors.break-off.min-speed` (8 blocks/s) with a part open and it is swept against the blocks and
+other vehicles every tick (nine points from the hinge to the outer edge). On contact it tears off: the part becomes
+free debris that flies with the vehicle's motion, tumbles, bounces on the ground and after `debris-seconds` becomes
+a salvage item that looks like the part (`drop-item`) or vanishes. Bullet holes on the door go with it. The slot is
+an open doorway until `/sbv repair` or a repair kit. Sounds: `door-open`, `door-close`, `lid-open`, `lid-close`,
+`part-break` under the vehicle's `sounds:`. Door states are not saved across restarts.
+
+### Bullet damage with Firearms (0.9.0)
+
+With the Firearms plugin (0.38+) installed, every bullet that strikes a vehicle goes through this plugin: Firearms
+fires `FirearmsVehicleHitEvent` first, the bridge (`damage/SBVBallisticDamageBridge`) takes the hit over and cancels
+it. The console says `Firearms <version> hooked` at startup; without Firearms the plugin runs as before.
+
+Firearms stops its ray at the hull click box, which is an axis-aligned box around the whole vehicle, so the shot is
+re-cast against the vehicle's own PANELS - one oriented box per bone, from its cubes, in the current pose - and the
+nearest face is where the bullet hit. Then:
+
+| Struck panel | Effect |
+|---|---|
+| any | a bullet-hole decal in the panel's own frame: rides the car, tilts with it, swings with a door, flies off with it (`damage.decals`: pool of 24 per vehicle, oldest reused, 0.14 blocks) |
+| `windshield`, `window_*`, `rear_window` | own health (`damage.windows.health` 12): first hit = cracked (the part swaps to a cracked-glass copy of its model, generated at pack build), zero = shattered (gone, glass particles and sound; bullets now pass into the cabin and can hit a rider in their path). A pane passes `pass-through` (50 %) of the damage to the hull |
+| `wheel_*` | the tyre is punctured (`damage.tyres`): that corner sags `ride-drop` and the body leans onto it, the heading pulls toward the flat (`steer-pull` deg/s), grip drops, the rim sparks and grinds while rolling |
+| `hood`, an `engine`/`motor` bone, or the front third of a hull without one | engine damage (`damage.engine`): smoke from the hood, a crooked hood, torque down to `min-torque` |
+
+The hull then takes the round through the normal armour model: penetration = the round's Firearms `ap` (9mm 1,
+5.56 2, 7.62 3) x `damage.firearms.ap-penetration-scale` (10) against the YAML `armor:` zones, so rifle rounds bounce
+off an APC's front and go through a pickup. `damage.firearms.log-hits: true` prints one line per bullet (panel,
+effect, damage). Repair kits and `/sbv repair` restore doors, windows, tyres and the engine; the holes go when the
+vehicle is back at full health. Put your own `models/decals/bullet_hole.png` next to the models to replace the
+generated hole.
 
 ### Seats
 
@@ -360,6 +402,26 @@ of each element (`hud/HudLayout`: dial 64x64 GUI px, needle 6x30 with the pivot 
 tints them). The fuel arc runs from the bottom-left (-135 degrees, 0 = up) clockwise to the bottom-right (+135).
 Host the edited zip with `pack.host.mode: url` / `hud-url`, or ask for a skin option in the generator.
 
+### Next to Radio, IdCards, SCP079 and Intercom (0.8.2)
+
+Minecraft runs only one copy of the text shader: the one in the topmost resource pack. Those plugins build their
+text shader on top of this plugin's HUD pack (`pack/SuperbVehicles-hud.zip`) and send their pack after it, so the
+last of them carries everybody's HUD code. But this plugin sends its packs again later - `/sbv pack send`, a pack
+rebuild, a player switching to `/sbv hud shader` - and then the vehicle HUD pack is on top with a shader that
+knows only the vehicle HUD: SCP-079's captions, the radio popup, ID cards and Intercom banners are no longer moved
+into place and pile up at the top of the screen.
+
+From 0.8.2 the HUD pack is **sent** with the most complete sibling shader instead
+(`pack/SuperbVehicles-hud-served.zip`: the HUD pack plus the text shader and shader includes of the first of
+`hud.shader.adopt-from` that exists and contains the vehicle HUD code). Whichever pack ends up on top, the same
+shader runs. The file is rewritten within 5 seconds of a sibling rebuilding its pack, and re-sent when it changed.
+`SuperbVehicles-hud.zip` itself stays as built, because the siblings read it. `hud.shader.adopt-siblings: false`
+switches this off. With `pack.host.mode: url`, upload the `-served` file as `hud-url`.
+
+Seen on a real 26.3 client with SCP079 1.2.3: after four `/sbv pack send` the vehicle packs are on top; with 0.8.1
+the caption is drawn at the top of the screen over itself, with 0.8.2 it stays above the hotbar. Not looked at:
+the vehicle HUD itself under the adopted shader, and Radio / IdCards / Intercom in the same situation.
+
 ## Architecture
 
 ```
@@ -373,7 +435,9 @@ physics/   Obb + BlockCollider (own hull-vs-block sweep with stepping), Wheeled/
 core/      VehicleType (YAML), Vehicle (instance), VehicleManager (tick loop, lookups, chunks), Persistence, Items, Messages
 seat/      SeatManager (enter/exit/switch, dismount rules, bail-out), InputListener (PlayerInputEvent, hotbar, F, Q, clicks)
 weapon/    WeaponType, MountedWeapon (aim, ammo, reload, lock), Projectile (simulated rounds, guidance), ProjectileManager
-damage/    DamageModel (zones, armour, fire, wreck), DamageListener (melee, arrows, explosions)
+damage/    DamageModel (zones, armour, fire, wreck), DamageListener (melee, arrows, explosions),
+           VehiclePartState (doors, windows, tyres, engine, decals, debris per vehicle), HingedPart + PartMath + TyreEngineState (pure),
+           SBVBallisticDamageBridge (Firearms' FirearmsVehicleHitEvent -> parts + armour; loaded only with Firearms present)
 hud/       HudManager (action bar, boss bar, glyph bars, lock warning)
 command/   SbvCommand (Brigadier)
 api/       SuperbVehiclesAPI + events (Spawn, Enter, Exit, Damage, Destroy, WeaponFire, MissileLock)
@@ -395,7 +459,10 @@ off the main thread; projectiles are capped (`weapons.max-projectiles`).
 ## Build
 
 Maven (used here, offline-capable): `mvn package` -> `target/SuperbVehicles-<version>.jar`. The Gradle Kotlin DSL
-build (`build.gradle.kts`) mirrors the pom but has not been run on the author's machine. `GenerateRoster` (test
+build (`build.gradle.kts`) mirrors the pom but has not been run on the author's machine. Since 0.9.0 the build
+compiles against the Firearms jar for its `FirearmsVehicleHitEvent` (compile-only, never shaded: the class must be
+the one Firearms loads from its own jar): `../Firearms/target/Firearms-0.38.0.jar` by default, or
+`-Dfirearms.jar=/path/to/Firearms.jar` (Gradle: `-PfirearmsJar=...`). `GenerateRoster` (test
 sources) regenerates the shipped placeholder models and `defaults-index.txt`.
 
 ## Troubleshooting
@@ -426,3 +493,6 @@ sources) regenerates the shipped placeholder models and `defaults-index.txt`.
 * Folia: schedulers are the region-aware ones, but the tick loop moves entities across regions and was not tested on Folia.
 * Rendering, seat placement, driving feel and all HUD/visuals were verified only as far as noted in the delivery
   message; everything else was verified headless (boot, commands, persistence, pack build, unit tests).
+* Firearms' ray stops at the hull click box; a shattered window only opens the cabin for rounds the re-cast ray
+  finds a rider behind - the rider is hurt with plain (unattributed) damage, Firearms' own hit effects do not run.
+  Door, window, tyre and engine states are not saved across restarts (health and fuel are).

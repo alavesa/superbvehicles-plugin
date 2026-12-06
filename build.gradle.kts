@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "fi.alavesa"
-version = "0.7.0"
+version = "0.9.0"
 description = "Data-driven Blockbench vehicles for Paper 26.x"
 
 java {
@@ -20,6 +20,8 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.2.build.135-stable")
+    // Firearms API (FirearmsVehicleHitEvent), compile-only - never shaded: the class must be the one Firearms loads from its own jar
+    compileOnly(files(providers.gradleProperty("firearmsJar").getOrElse("../Firearms/target/Firearms-0.38.0.jar")))
     // the server's own netty, compile-only: the same-port pack host hooks the listening channel (compat package)
     compileOnly(files("libs/netty-common-4.2.16.Final.jar", "libs/netty-buffer-4.2.16.Final.jar", "libs/netty-transport-4.2.16.Final.jar", "libs/netty-handler-4.2.16.Final.jar", "libs/netty-resolver-4.2.16.Final.jar"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")

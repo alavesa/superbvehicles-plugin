@@ -76,6 +76,8 @@ public final class Vehicle {
     public final Map<String, Rig.BoneDelta> deltas = new HashMap<>();
     public final VehicleRenderer renderer = new VehicleRenderer(this);
     public final AnimationPlayer anim = new AnimationPlayer();
+    /** Doors, windows, tyres, engine, bullet holes (0.9.0). */
+    public final fi.alavesa.superbvehicles.damage.VehiclePartState parts = new fi.alavesa.superbvehicles.damage.VehiclePartState(this);
     public ArmorStand root;
     public Interaction hull;
     private VehiclePhysics physics;
@@ -160,6 +162,7 @@ public final class Vehicle {
         }
         anim.bind(rig == null ? null : rig.model);
         physics.rigBound();
+        parts.rigBound(rig);
     }
 
     public boolean rigChanged() { return boundRig != rig(); }
@@ -256,6 +259,7 @@ public final class Vehicle {
             });
         }
         renderer.rebuild();
+        parts.spawnEntities();
         updateDeltas();
         renderer.update(true);
         tickSeats();
@@ -269,6 +273,7 @@ public final class Vehicle {
             if (s.click != null) { s.click.remove(); s.click = null; }
         }
         renderer.clear();
+        parts.despawnEntities();
         if (hull != null) { hull.remove(); hull = null; }
         if (root != null) { for (Entity p : new ArrayList<>(root.getPassengers())) p.remove(); root.remove(); root = null; }
     }
@@ -280,6 +285,7 @@ public final class Vehicle {
         if (hull != null) out.add(hull);
         for (SeatSlot s : seats) { if (s.stand != null) out.add(s.stand); if (s.click != null) out.add(s.click); }
         out.addAll(renderer.entities());
+        out.addAll(parts.entities());
         return out;
     }
 
@@ -330,6 +336,7 @@ public final class Vehicle {
         // animation + rendering
         updateDeltas();
         renderer.update(false);
+        parts.tick();
         tickSeats();
         sounds();
     }
@@ -350,6 +357,7 @@ public final class Vehicle {
         anim.state(clipFor(state), state, clipRate(state));   // same clip again: only the playback rate follows the speed
         anim.tick(rig, deltas);
         Procedural.apply(this, rig, deltas);
+        parts.applyDeltas(deltas);
     }
 
     /**
@@ -439,8 +447,12 @@ public final class Vehicle {
         phys.speed = 0;
         if (age - insaneLogTick > 200) { insaneLogTick = (int) age; plugin.getLogger().warning("Vehicle " + this + " frozen for a tick: " + why + " - please report with /sbv debug physics output"); }
     }
-    /** Engine power multiplier from damage. */
-    public double powerFactor() { double hp = health / maxHealth(); return hp < plugin.cfg("damage.engine-damage-below", 0.3) ? 0.5 : 1.0; }
+    /** Engine power multiplier from damage: half below damage.engine-damage-below, times the engine damage bullets did (0.9.0). */
+    public double powerFactor() {
+        double hp = health / maxHealth();
+        double f = hp < plugin.cfg("damage.engine-damage-below", 0.3) ? 0.5 : 1.0;
+        return f * parts.tyres.torqueFactor(plugin.cfg("damage.engine.min-torque", 0.35));
+    }
 
     public String displayName() { return type.displayName; }
     @Override public String toString() { return type.id + "@" + id.toString().substring(0, 8); }

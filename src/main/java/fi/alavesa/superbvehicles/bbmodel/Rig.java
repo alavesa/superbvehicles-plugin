@@ -25,6 +25,8 @@ public final class Rig {
         public double k = 1;
         public double[][] extra = Mat.identity();      // a display part's shared rotation about the pivot (identity for bone parts)
         public final Map<String, String> itemModel = new LinkedHashMap<>();   // skin -> item model id (namespace:path)
+        /** skin -> the cracked-glass variant of a WINDOW part (0.9.0; empty for other parts). */
+        public final Map<String, String> crackedModel = new LinkedHashMap<>();
         public int cubes, faces;
         public BoneRole role = BoneRole.NONE;          // of the owner (or NONE)
         public boolean damageState;                    // dmg/wreck/intact bones: shown or hidden by health
@@ -39,8 +41,24 @@ public final class Rig {
         public boolean identity() { return !hidden && rot[0] == 0 && rot[1] == 0 && rot[2] == 0 && pos[0] == 0 && pos[1] == 0 && pos[2] == 0 && scale[0] == 1 && scale[1] == 1 && scale[2] == 1; }
     }
 
+    /**
+     * The cubes of one bone as a box in the frame of the part that draws them (0.9.0): where a bullet can strike a door,
+     * a window, a wheel or the hull, and what a hinged part sweeps through the world when it is open. {@code owner} is
+     * the animatable bone whose matrix moves the box (null = the static root), {@code min}/{@code max} are px in that
+     * bone's frame, so world px = owner matrix * corner; the hull box of a car is the root panel.
+     */
+    public static final class Panel {
+        public BbModel.Bone bone, owner;
+        public BoneRole role = BoneRole.NONE;
+        public double[] min = {0, 0, 0}, max = {0, 0, 0};
+        public String name() { return bone == null ? "root" : bone.name; }
+        public double[] center() { return new double[]{(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2}; }
+        public double[] half() { return new double[]{(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2}; }
+    }
+
     public final BbModel model;
     public final List<Part> parts = new ArrayList<>();
+    public final List<Panel> panels = new ArrayList<>();
     public final Set<String> animatable = new LinkedHashSet<>();   // bone uuids that are part owners
     public final Map<String, Part> partsByBone = new HashMap<>();  // owner uuid -> first (bone) part
     public final List<String> warnings = new ArrayList<>();
@@ -92,6 +110,9 @@ public final class Rig {
         }
         return out;
     }
+
+    /** The panel of a bone (its own cubes), or null when the bone draws nothing itself. */
+    public Panel panel(BbModel.Bone b) { for (Panel p : panels) if (p.bone == b) return p; return null; }
 
     /** World position (px) of a locator in this pose. */
     public double[] locatorPosition(BbModel.Locator l, Map<String, BoneDelta> deltas, Map<String, double[][]> cache) {

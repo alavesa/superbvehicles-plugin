@@ -160,6 +160,7 @@ public final class VehicleNetworkAndSleepManager implements Listener {
         if (v.debugHitbox) return "debug hitbox";
         if (plugin.flag("physics.sleep.keep-animations", false) ? !v.anim.idle() : !v.anim.settled()) return "animation playing";
         for (MountedWeapon w : v.weapons.values()) if (w.cooldown > 0 || w.reloading > 0 || w.recoilTicks > 0 || w.triggerHeld) return "weapon busy";
+        if (v.parts.busy()) return "door moving / debris";
         return v.occupied() ? "occupied" : null;
     }
 

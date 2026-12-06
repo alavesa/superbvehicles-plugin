@@ -6,7 +6,7 @@
 
   <groupId>fi.alavesa</groupId>
   <artifactId>superbvehicles</artifactId>
-  <version>0.8.1</version>
+  <version>0.9.0</version>
   <packaging>jar</packaging>
 
   <name>SuperbVehicles</name>
@@ -15,6 +15,7 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <firearms.jar>${project.basedir}/../Firearms/target/Firearms-0.38.0.jar</firearms.jar>
   </properties>
 
   <repositories>
@@ -37,6 +38,10 @@
       <version>5.11.4</version>
       <scope>test</scope>
     </dependency>
+    <!-- Firearms API (FirearmsVehicleHitEvent), compile-only: the event class must be the one Firearms loads from ITS jar,
+         so it is never shaded or copied into this plugin. Build Firearms first (mvn package in ../Firearms) or point
+         firearms.jar at a release jar. -->
+    <dependency><groupId>fi.alavesa</groupId><artifactId>firearms</artifactId><version>0.38.0</version><scope>system</scope><systemPath>${firearms.jar}</systemPath></dependency>
     <!-- The server's own netty, compile-only: the same-port pack host hooks the listening channel (compat package). -->
     <dependency><groupId>io.netty</groupId><artifactId>netty-common</artifactId><version>4.2.16.Final</version><scope>system</scope><systemPath>${project.basedir}/libs/netty-common-4.2.16.Final.jar</systemPath></dependency>
     <dependency><groupId>io.netty</groupId><artifactId>netty-buffer</artifactId><version>4.2.16.Final</version><scope>system</scope><systemPath>${project.basedir}/libs/netty-buffer-4.2.16.Final.jar</systemPath></dependency>

@@ -79,7 +79,22 @@ public final class PlaceholderModels {
         cube(body, "chassis", -W / 2, groundY - 2, -L / 2, W / 2, groundY + H, L / 2, Tile.BODY);
         double cabZ = -L / 2 + 10;
         cube(body, "cab", -W / 2 + 2, groundY + H, cabZ, W / 2 - 2, groundY + H + 16, cabZ + 28, Tile.BODY);
-        cube(body, "windscreen", -W / 2 + 3, groundY + H + 4, cabZ - 0.5, W / 2 - 3, groundY + H + 14, cabZ + 0.5, Tile.GLASS);
+        // 0.9.0: the windshield is a bone of its own (WINDOW role: cracks, shatters), and vehicles with a cab get hinged
+        // doors with a window each and a hood - the names are the convention (door_*, window_*, hood)
+        String windshield = group("windshield", 0, groundY + H + 9, cabZ, 0, 0, 0, body);
+        cube(windshield, "windshield_glass", -W / 2 + 3, groundY + H + 4, cabZ - 0.5, W / 2 - 3, groundY + H + 14, cabZ + 0.5, Tile.GLASS);
+        if (seats >= 2 || t.mass >= 1000) {
+            for (int side = -1; side <= 1; side += 2) {
+                String sn = side < 0 ? "l" : "r";
+                double wall = side * (W / 2 - 2);                                          // the cab's side face
+                String door = group("door_" + sn, wall, groundY + H + 8, cabZ + 2, 0, 0, 0, body);   // hinge: front edge of the door
+                cube(door, "door_" + sn + "_panel", wall - 0.6, groundY + H + 1, cabZ + 2, wall + 0.6, groundY + H + 15, cabZ + 16, Tile.BODY);
+                String win = group("window_f" + sn, wall, groundY + H + 11, cabZ + 9, 0, 0, 0, door);
+                cube(win, "window_f" + sn + "_glass", wall - 0.7, groundY + H + 8, cabZ + 4, wall + 0.7, groundY + H + 14, cabZ + 14, Tile.GLASS);
+            }
+            String hood = group("hood", 0, groundY + H, cabZ, 0, 0, 0, body);                // hinge: the rear edge, at the windshield
+            cube(hood, "hood_panel", -W / 2 + 2, groundY + H, -L / 2 + 1, W / 2 - 2, groundY + H + 1.5, cabZ, Tile.DARK);
+        }
         cube(body, "bumper", -W / 2, groundY - 1, -L / 2 - 3, W / 2, groundY + 5, -L / 2, Tile.METAL);
         cube(body, "headlight_l", -W / 2 + 3, groundY + 8, -L / 2 - 3.5, -W / 2 + 9, groundY + 12, -L / 2 - 3, Tile.LIGHT);
         cube(body, "headlight_r", W / 2 - 9, groundY + 8, -L / 2 - 3.5, W / 2 - 3, groundY + 12, -L / 2 - 3, Tile.LIGHT);

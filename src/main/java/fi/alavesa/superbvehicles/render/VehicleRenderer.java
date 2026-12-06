@@ -37,7 +37,7 @@ public final class VehicleRenderer {
      * mulPose(Axis.YP.rotation(PI)), 26.3). Without cancelling it every part was drawn rotated half a turn about its own
      * centre - invisible on symmetric boxes, scrambled on real models (0.1.0 / 0.2.0). The right rotation applies first.
      */
-    static final Quaternionf ITEM_FLIP = new Quaternionf(0f, 1f, 0f, 0f);
+    public static final Quaternionf ITEM_FLIP = new Quaternionf(0f, 1f, 0f, 0f);
 
     private final Vehicle v;
     private final List<ItemDisplay> parts = new ArrayList<>();
@@ -98,6 +98,13 @@ public final class VehicleRenderer {
             Rig.Part part = rig.parts.get(i);
             parts.get(i).setItemStack(item(part.itemModel.getOrDefault(skin, part.itemModel.get("default"))));
         }
+    }
+
+    /** Swap one part's item model (0.9.0: a window's cracked variant, and back on repair). */
+    public void setPartModel(int index, String modelKey) {
+        if (index < 0 || index >= parts.size() || modelKey == null) return;
+        ItemDisplay d = parts.get(index);
+        if (d.isValid()) d.setItemStack(item(modelKey));
     }
 
     private ItemStack item(String modelKey) {

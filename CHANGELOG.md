@@ -1,5 +1,82 @@
 # Changelog
 
+## 0.9.0 - 2026-12-06
+
+Not verified on a real client yet: everything visual below (holes, cracked glass, swinging doors, flying debris,
+sparks, smoke) was checked headless only - unit tests on the maths, a boot test next to Firearms 0.38.0.
+
+### Added
+- **Firearms ballistic bridge** (`damage/SBVBallisticDamageBridge`). Firearms 0.38+ fires
+  `FirearmsVehicleHitEvent` before it damages a vehicle; with Firearms installed this plugin takes the hit over
+  and cancels the event. Firearms stops its ray at the hull `Interaction` (an axis-aligned box as wide as the hull
+  is long), so the event point is on that box, not on the car: the shot is re-cast from before the point against the
+  oriented boxes of every PANEL of the model - one box per bone from its own cubes (`Rig.Panel`), carried through
+  the live bone matrices - and the nearest face is where the bullet struck. Then, by what it struck:
+  - **Bullet holes.** A pooled `ItemDisplay` decal (generated hole texture on a flat quad, `damage.decals`) stored
+    in the frame of the bone that draws the panel (hit point and surface normal through the inverse of the bone's
+    live matrix) and re-placed every tick at `boneMatrix * local`, 3 mm along the normal against z-fighting. Holes
+    ride the car, tilt over bumps, swing with an opened door and fly off with a torn-off one. Oldest reused.
+  - **Windows.** Bones `windshield` / `windscreen`, `window_*`, `rear_window`, `glass_*` (new role WINDOW, a part of
+    their own) have `damage.windows.health`. The first hit cracks the pane: its part swaps to a generated
+    cracked-glass variant of its model (the atlas with cracks drawn across it, written at pack build). At zero it
+    shatters: hidden, glass particles, glass sound, and its box no longer catches bullets - the re-cast ray goes on
+    into the cabin and hurts a rider in its path. Intact or cracked, a pane passes `pass-through` (50 %) of the damage.
+  - **Tyres.** A hit on a `wheel_*` bone punctures the nearest rigid-body contact point: that corner rides
+    `ride-drop` lower and the body leans onto it, the heading pulls toward the flat (`steer-pull` deg/s, rear flats
+    half), grip drops (`grip-loss`), the rim throws sparks and grinds while rolling.
+  - **Engine.** Hits on the `hood`, an `engine`/`motor` bone or the front third of the hull fill an engine damage
+    gauge: smoke from the hood (heavier above half, flames near full), the hood sits crooked, peak torque falls to
+    `min-torque`. Repair kits and `/sbv repair` clear all of it.
+  - The hull then takes the round through the normal armour model (`DamageModel`, zone armour vs. penetration =
+    Firearms `ap` x `ap-penetration-scale`), so a 7.62 (ap 3) bounces off a LAV-150's front (45) but not its side (30).
+  - Without Firearms nothing changes: the bridge class is only loaded when the plugin is found (`paper-plugin.yml`
+    lists Firearms as an optional `load: BEFORE` dependency - the paper-plugin form of `softdepend`). The event class
+    is compiled against the Firearms jar and never copied (a copy would be a different class and never fire).
+- **Hinged doors, hood, trunk.** Bones `door_*`, `hood`/`bonnet`, `trunk`/`boot`/`tailgate` get an `Interaction`
+  click box each, kept on the part every tick. Right-click: CLOSED -> OPENING -> OPEN -> CLOSING -> CLOSED about the
+  bone pivot - doors on the vertical axis `doors.open-angle` (65) outward, lids on the lateral axis `lid-angle` (45)
+  up, eased (smoothstep) over `swing-ticks` (10); a click mid-swing turns the swing around where it is. The outward
+  sign follows from where the panel lies relative to its pivot, so a rear-hinged door opens outward too. Doors are
+  not persisted: a restored vehicle starts with everything closed and whole.
+- **Break-off.** Above `doors.break-off.min-speed` (8 blocks/s) an open part is swept every tick: nine sample points
+  from the hinge to the outer edge at three heights, through the live bone matrix, against the collision boxes of
+  the blocks around them (`Block#getCollisionShape` via `WorldVoxels`) and the hulls of other vehicles. On contact
+  the part snaps off: its displays become free debris with the vehicle's motion plus an outward and upward kick and
+  a tumble, fall under gravity, bounce twice on the ground (anvil clang, sparks), lie still and after
+  `debris-seconds` vanish - or drop as a salvage item that looks like the part (`drop-item`). The holes in the door
+  go with it. The slot is BROKEN_OFF (an open doorway, no click box) until a repair. Metallic wrench sound and
+  sparks at the tear.
+- The wheeled placeholder model has a `windshield` bone, and with two seats or over 1000 kg `door_l` / `door_r`
+  with `window_fl` / `window_fr` and a `hood`, as a template for the names. The shipped `truck`, `sodayo`,
+  `sodayo_mg`, `lav150` and `wheelchair` placeholders were regenerated with them (the wheelchair only gets the
+  windshield bone).
+- `vehicles/<id>.yml` `sounds:` keys `door-open`, `door-close`, `lid-open`, `lid-close`, `part-break`, `tyre-burst`.
+- Config `doors.*`, `damage.firearms.*`, `damage.decals.*`, `damage.windows.*`, `damage.tyres.*`, `damage.engine.*`.
+
+### Verified (spec 2.2, climbing and collisions - unchanged code, read and tested)
+- Slabs, stairs, snow, trapdoors and any ledge up to `free-step` (0.55) are rolled over at speed with no speed
+  loss; the nose lifts while the front wheels climb and the body rolls when one side is on a slab (the chassis plane
+  is the plane through the contact points: `slabIsRolledOverWithoutLosingSpeed`, `aSlabUnderTheLeftWheelsRollsTheBody`,
+  the 306-run `SlopeClimbTest` ramps).
+- A full block (up to `step-height`) needs kinetic energy (`full-block-climb-threshold` of m g h) or drive force
+  (`full-block-climb-traction` of the weight), costs at least m g h of speed and pitches the body up sharply
+  (`fullBlockIsClimbedAtSpeedAndCostsSpeed`, `fullBlockIsRefusedWithoutSpeedOrTorque`,
+  `fullBlockIsClimbedFromStandstillWithEnoughTorque`).
+- Anything taller, or a ledge under a ceiling too low for the lifted body, is a hard collision with a rebound and a
+  yaw kick, and crash damage by the speed taken away (`wallIsAHardCollisionWithReboundAndYawKick`,
+  `ledgeUnderALowCeilingIsNotClimbed`). No gaps found; nothing in the physics was rewritten.
+
+### Tests
+- 123 tests (22 new): decal local-frame round trip and rigid motion with the door, hinge signs (left / right / rear-
+  hinged doors, hood, trunk), sweep points and their rotation about the hinge, the door state machine, tyre / engine
+  bookkeeping, the rigid body with a flat tyre (sag, lean, pull, longer braking), panels and cracked variants in the
+  pack output, the decal art.
+
+## 0.8.2 - 2026-11-24
+
+- The shader HUD pack is sent with the most complete sibling text shader (Intercom, SCP079, IdCards, Radio) so their
+  HUDs keep working when the vehicle pack ends up on top (`pack/HudAdopt`, `hud.shader.adopt-*`). See README.
+
 ## 0.8.1 - 2026-11-18
 
 Not verified on a real client yet.

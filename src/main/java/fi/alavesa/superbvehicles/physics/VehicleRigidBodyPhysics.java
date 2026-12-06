@@ -160,6 +160,13 @@ public final class VehicleRigidBodyPhysics {
     public float surfaceGrip = 1, surfaceRolling = 1;
     public float wheelSpin;                          // degrees, accumulated
     public float distance;
+    /**
+     * Tyre damage (0.9.0), set by the adapter before each step: a punctured tyre is {@code wheelDrop[i]} blocks shorter,
+     * so that corner's contact rests that much higher on the body and the body sags there; {@code steerPull} (deg/s at
+     * 5 m/s and above) drags the heading toward the flat; {@code gripFactor} scales the traction of all wheels.
+     */
+    public final float[] wheelDrop = new float[6];
+    public float steerPull, gripFactor = 1;
 
     private int contacts = 4, gateTicks, ledgeTicks;
     private final float[] lx = new float[6], lz = new float[6];   // contact vertices in the chassis frame (right, -forward)
@@ -251,6 +258,11 @@ public final class VehicleRigidBodyPhysics {
     public float compression(int wheel) { return comp[wheel]; }
     public boolean wheelContact(int wheel) { return contact[wheel]; }
     public int contactCount() { return contacts; }
+    /** Contact point i in the chassis frame: blocks right of / forward of the origin. */
+    public float contactRight(int i) { return lx[i]; }
+    public float contactForward(int i) { return -lz[i]; }
+    /** Where contact point i touches (or hangs over) the ground now, in the world. */
+    public void contactWorld(int i, org.joml.Vector3d out) { out.set(x + px[i], y + py[i], z + pz[i]); }
 
     // ------------------------------------------------------------------ step
 
@@ -283,7 +295,7 @@ public final class VehicleRigidBodyPhysics {
         float water = inWater ? p.waterFactor : 1;
         float mu = surfaceGrip * p.tireFriction;
         float load = onGround ? m * g * Math.max(0, n3.y) * wheelsOnGround / contacts : 0;      // normal force N
-        float traction = mu * load;
+        float traction = mu * load * Math.max(0.05f, gripFactor);
         float vF = (velocity.x * fx + velocity.z * fz) / cosP, vL = velocity.x * rx + velocity.z * rz;
         float limit = clamp(in.speedLimitFactor, 0.05f, 1f);
         float vMax = Math.max(0.1f, p.maxSpeed * water * limit), vRev = Math.max(0.1f, p.maxReverseSpeed * water * limit);
@@ -337,6 +349,8 @@ public final class VehicleRigidBodyPhysics {
                 rate = steer * p.neutralTurnRate * k * (v1 < -0.5f ? -1 : 1);
             }
         }
+        // a blown tyre drags its side: the heading creeps toward it, fully from 5 m/s (hands off the wheel is not an option)
+        if (steerPull != 0 && onGround && Math.abs(v1) > 0.5f) rate += steerPull * Math.min(1f, Math.abs(v1) / 5f) * Math.signum(v1);
         if (onGround && Math.abs(v1) > 1f) { float gripRate = (float) Math.toDegrees(mu * g / Math.abs(v1)) * 1.25f; if (Math.abs(rate) > gripRate) rate = Math.signum(rate) * gripRate; }
         if (Math.abs(rate) > p.maxYawRate) rate = Math.signum(rate) * p.maxYawRate;
         yawRate = rate;
@@ -417,7 +431,7 @@ public final class VehicleRigidBodyPhysics {
             for (int i = 0; i < contacts; i++) {
                 xf.transformPosition(lx[i], p.hullBottom, lz[i], tmp);
                 px[i] = tmp.x; pz[i] = tmp.z; restOff[i] = tmp.y;
-                double rest = y + tmp.y, hang = rest - droop;
+                double rest = y + tmp.y + wheelDrop[i], hang = rest - droop;   // a flat tyre: the contact rests higher on the body
                 double ref = Double.isNaN(ground[i]) ? hang : Math.max(ground[i], hang);
                 double raw = solver.support(x + tmp.x, z + tmp.z, ref, climbLimit, profile, ref - hang + 0.05);
                 if (Double.isNaN(raw)) { ground[i] = Double.NaN; comp[i] = -droop; contact[i] = false; py[i] = tmp.y - droop; if (i < 4) full = false; continue; }
@@ -437,7 +451,8 @@ public final class VehicleRigidBodyPhysics {
                     if (cmp - p.bumpTravel > over) over = cmp - p.bumpTravel;
                     if (cmp > deepest) deepest = cmp;
                 }
-                ground[i] = raw; comp[i] = cmp; contact[i] = touching; py[i] = (float) (raw - y);
+                // the attitude plane goes through the contact points: a flat tyre's corner counts as that much lower, so the body leans onto it
+                ground[i] = raw; comp[i] = cmp; contact[i] = touching; py[i] = (float) (raw - y) - wheelDrop[i];
             }
             if (c > 0 && count == 0 && wasAirborne && landingSpeed == 0) landingSpeed = Math.max(0, -velocity.y);
             count = c;
@@ -563,7 +578,7 @@ public final class VehicleRigidBodyPhysics {
         xf.rotation(orientation);
         for (int i = 0; i < contacts; i++) {
             xf.transformPosition(lx[i], p.hullBottom, lz[i], tmp);
-            double hang = y + tmp.y - droop, ref = Double.isNaN(ground[i]) ? hang : Math.max(ground[i], hang);
+            double hang = y + tmp.y + wheelDrop[i] - droop, ref = Double.isNaN(ground[i]) ? hang : Math.max(ground[i], hang);
             double raw = solver.support(x + tmp.x, z + tmp.z, ref, climbLimit, profile, ref - hang + 0.05);
             if (Double.isNaN(raw) != Double.isNaN(ground[i])) return true;
             if (!Double.isNaN(raw) && Math.abs(raw - ground[i]) > 0.01) return true;

@@ -68,6 +68,7 @@ public final class CompositeBuilder {
         Map<BbModel.Bone, Rig.Part> boneParts = new LinkedHashMap<>();   // owner -> bone part (null key = root)
         Map<String, Rig.Part> displayParts = new LinkedHashMap<>();      // owner|rotation key -> display part
         Map<Rig.Part, List<CubeOut>> cubesOf = new LinkedHashMap<>();
+        Map<BbModel.Bone, Rig.Panel> panels = new LinkedHashMap<>();        // bone -> box of its own cubes in its owner's frame (0.9.0)
         Rig.Part rootPart = null;
         int hiddenBb = 0, hiddenByGroup = 0, folded = 0, scaledAway = 0;
         for (BbModel.Cube c : m.cubes.values()) {
@@ -96,6 +97,7 @@ public final class CompositeBuilder {
             double[] t = {Ao[0] - Bo[0], Ao[1] - Bo[1], Ao[2] - Bo[2]};
             double[] sc = Mat.columnScale(B3);
             if (sc[0] < 0.01 || sc[1] < 0.01 || sc[2] < 0.01) { scaledAway++; continue; }
+            panel(panels, c, owner, B3, t);
             boolean unit = Math.abs(sc[0] - 1) < 1e-6 && Math.abs(sc[1] - 1) < 1e-6 && Math.abs(sc[2] - 1) < 1e-6;
             double[] ea = unit ? Mat.plainAxisAngle(B3) : null;
             CubeOut out = new CubeOut(c);
@@ -126,6 +128,9 @@ public final class CompositeBuilder {
         }
         for (Rig.Part p : boneParts.values()) addPart(rig, p, roles);
         for (Rig.Part p : displayParts.values()) addPart(rig, p, roles);
+        for (Rig.Panel pn : panels.values()) { pn.role = pn.bone == null ? BoneRole.NONE : roles.getOrDefault(pn.bone, BoneRole.NONE); rig.panels.add(pn); }
+        boolean hasWindow = false;
+        for (Rig.Part p : rig.parts) hasWindow |= p.role == BoneRole.WINDOW;
         if (rig.parts.isEmpty()) warnings.add("no visible cubes - everything is hidden (Blockbench eye icon) or listed in hide-groups");
         if (hiddenBb > 0) warnings.add(hiddenBb + " cube(s) hidden in Blockbench were left out (pack.include-hidden-cubes: true keeps them)");
         if (hiddenByGroup > 0) warnings.add(hiddenByGroup + " cube(s) left out by hide-groups");
@@ -133,9 +138,9 @@ public final class CompositeBuilder {
 
         // ---- textures per skin
         Set<String> skins = new LinkedHashSet<>(); skins.add("default"); skins.addAll(skinFiles.keySet());
-        Map<String, JsonObject> textureJsonBySkin = new LinkedHashMap<>();
+        Map<String, JsonObject> textureJsonBySkin = new LinkedHashMap<>(), crackedJsonBySkin = new LinkedHashMap<>();
         for (String skin : skins) {
-            JsonObject textures = new JsonObject();
+            JsonObject textures = new JsonObject(), cracked = new JsonObject();
             Map<String, byte[]> overrides = skinFiles.getOrDefault(skin, Map.of());
             for (int ti = 0; ti < m.textures.size(); ti++) {
                 BbModel.Texture tex = m.textures.get(ti);
@@ -146,9 +151,21 @@ public final class CompositeBuilder {
                 animatedTexture(files, "assets/" + ns + "/textures/" + path + ".png", png, tex, warnings);
                 textures.addProperty(String.valueOf(ti), ns + ":" + path);
                 if (ti == 0) textures.addProperty("particle", ns + ":" + path);
+                if (hasWindow) {
+                    // the cracked-glass variant of the WINDOW parts: the same atlas with cracks drawn across it (DamageTextures)
+                    String cpath = "item/" + modelPath + "/" + skin + "/cracked/" + tex.name;
+                    files.put("assets/" + ns + "/textures/" + cpath + ".png", DamageTextures.crackOverlay(png));
+                    if (tex.mcmeta != null) files.put("assets/" + ns + "/textures/" + cpath + ".png.mcmeta", tex.mcmeta);
+                    cracked.addProperty(String.valueOf(ti), ns + ":" + cpath);
+                    if (ti == 0) cracked.addProperty("particle", ns + ":" + cpath);
+                }
             }
-            if (m.textures.isEmpty()) { String path = "item/" + modelPath + "/" + skin + "/placeholder"; files.put("assets/" + ns + "/textures/" + path + ".png", placeholderPng(0)); textures.addProperty("0", ns + ":" + path); textures.addProperty("particle", ns + ":" + path); }
+            if (m.textures.isEmpty()) {
+                String path = "item/" + modelPath + "/" + skin + "/placeholder"; files.put("assets/" + ns + "/textures/" + path + ".png", placeholderPng(0)); textures.addProperty("0", ns + ":" + path); textures.addProperty("particle", ns + ":" + path);
+                if (hasWindow) { String cpath = "item/" + modelPath + "/" + skin + "/cracked/placeholder"; files.put("assets/" + ns + "/textures/" + cpath + ".png", DamageTextures.crackOverlay(placeholderPng(0))); cracked.addProperty("0", ns + ":" + cpath); cracked.addProperty("particle", ns + ":" + cpath); }
+            }
             textureJsonBySkin.put(skin, textures);
+            crackedJsonBySkin.put(skin, cracked);
         }
 
         // ---- geometry per part
@@ -234,6 +251,18 @@ public final class CompositeBuilder {
                 item.add("model", mm);
                 putJson(files, "assets/" + ns + "/items/" + path + ".json", item, warnings);
                 part.itemModel.put(skin, ns + ":" + path);
+                if (part.role == BoneRole.WINDOW) {
+                    // stage 1 of window damage swaps the part to this model: same cubes, cracked atlas
+                    JsonObject cm = new JsonObject();
+                    cm.add("textures", crackedJsonBySkin.get(skin).deepCopy());
+                    cm.add("elements", elements);
+                    putJson(files, "assets/" + ns + "/models/item/" + path + "_cracked.json", cm, warnings);
+                    JsonObject ci = new JsonObject();
+                    JsonObject cmm = new JsonObject(); cmm.addProperty("type", "minecraft:model"); cmm.addProperty("model", ns + ":item/" + path + "_cracked");
+                    ci.add("model", cmm);
+                    putJson(files, "assets/" + ns + "/items/" + path + "_cracked.json", ci, warnings);
+                    part.crackedModel.put(skin, ns + ":" + path + "_cracked");
+                }
             }
         }
         if (folded > 0) rig.warnings.add(folded + " cube(s) of static groups folded into the animated bone above them");
@@ -247,6 +276,22 @@ public final class CompositeBuilder {
         for (BbModel.Bone w = p.owner; w != null; w = w.parent) if (isDamageState(roles.getOrDefault(w, BoneRole.NONE))) p.damageState = true;
         rig.parts.add(p);
         if (p.owner != null && !rig.partsByBone.containsKey(p.owner.uuid)) rig.partsByBone.put(p.owner.uuid, p);
+    }
+
+    /**
+     * Grow the panel of the cube's bone by the cube's eight corners (inflate included) carried into the owner's frame:
+     * v -> B3 v + t is the cube's static transform below its owner at rest (see the partition loop).
+     */
+    private static void panel(Map<BbModel.Bone, Rig.Panel> panels, BbModel.Cube c, BbModel.Bone owner, double[][] B3, double[] t) {
+        Rig.Panel pn = panels.get(c.bone);
+        if (pn == null) { pn = new Rig.Panel(); pn.bone = c.bone; pn.owner = owner; pn.min = new double[]{1e9, 1e9, 1e9}; pn.max = new double[]{-1e9, -1e9, -1e9}; panels.put(c.bone, pn); }
+        for (int i = 0; i < 8; i++) {
+            double[] v = {((i & 1) == 0 ? Math.min(c.from[0], c.to[0]) - c.inflate : Math.max(c.from[0], c.to[0]) + c.inflate),
+                          ((i & 2) == 0 ? Math.min(c.from[1], c.to[1]) - c.inflate : Math.max(c.from[1], c.to[1]) + c.inflate),
+                          ((i & 4) == 0 ? Math.min(c.from[2], c.to[2]) - c.inflate : Math.max(c.from[2], c.to[2]) + c.inflate)};
+            double[] w = Mat.apply3(B3, v);
+            for (int k = 0; k < 3; k++) { w[k] += t[k]; pn.min[k] = Math.min(pn.min[k], w[k]); pn.max[k] = Math.max(pn.max[k], w[k]); }
+        }
     }
 
     public static boolean isDamageState(BoneRole r) { return r == BoneRole.DAMAGE1 || r == BoneRole.DAMAGE2 || r == BoneRole.WRECK || r == BoneRole.INTACT; }

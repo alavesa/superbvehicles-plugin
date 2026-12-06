@@ -118,8 +118,48 @@ weapons:
   block-damage: true              # master switch for weapon block damage
   projectile-display: true        # item displays for shells/rockets/missiles/bombs
 
+# Doors, hood and trunk lid (0.9.0): bones named door_*, hood / bonnet, trunk / boot / tailgate get a click box each.
+# Right-click swings the part about its bone pivot; an open part on a fast vehicle is swept against blocks and other
+# vehicles and tears off on contact.
+doors:
+  enabled: true
+  open-angle: 65                  # degrees a door swings outward
+  lid-angle: 45                   # degrees the hood / trunk lid lifts
+  swing-ticks: 10                 # ticks for a full swing (eased: starts and stops softly)
+  break-off:
+    enabled: true
+    min-speed: 8                  # blocks/s: open parts are swept only above this speed
+    debris-seconds: 6             # a torn-off part tumbles, bounces and lies for at most this long
+    drop-item: true               # ...then becomes an item that looks like the part (false: it just vanishes)
+
 damage:
   enabled: true
+  # Firearms bullets (Firearms 0.38+ fires FirearmsVehicleHitEvent): the bridge re-casts the shot against the vehicle's
+  # own panels, leaves a bullet hole, cracks windows, punctures tyres, damages the engine and runs the armour model.
+  firearms:
+    enabled: true
+    ap-penetration-scale: 10      # Firearms round ap (9mm 1, 5.56 2, 7.62 3) x this = penetration against the YAML armour values
+    log-hits: false               # console line per bullet (panel, effect, damage)
+  decals:
+    enabled: true
+    max-per-vehicle: 24           # bullet holes kept per vehicle; the oldest is reused
+    size: 0.14                    # blocks across
+  windows:                        # windshield, window_*, rear_window bones
+    health: 12                    # damage a pane takes before it shatters; the first hit cracks it
+    pass-through: 0.5             # share of a bullet's damage that reaches the vehicle through a pane
+  tyres:                          # wheel_* bones -> the rigid body's contact points
+    enabled: true
+    hits-to-puncture: 1
+    ride-drop: 0.18               # blocks that corner sags
+    steer-pull: 8                 # degrees/s the heading creeps toward a flat (at 5 blocks/s and above; rear flats half)
+    grip-loss: 0.3                # traction lost per flat tyre
+  engine:                         # hits on the hood, an *engine* bone or the front third of the hull
+    enabled: true
+    damage-per-hit: 0.12          # share of full engine damage per 10 points of bullet damage
+    front-share: 0.35             # how much of the hull length from the nose counts as the engine bay (no hood bone)
+    min-torque: 0.35              # torque left at full engine damage
+    smoke: true
+    hood-dent-degrees: 5          # the hood sits this crooked at full engine damage
   engine-damage-below: 0.3        # health fraction: engine power halves
   fire-below: 0.2                 # health fraction: the vehicle burns
   fire-damage-per-second: 0.5
@@ -148,6 +188,15 @@ hud:
   shader:
     enabled: true                 # build and send the shader HUD pack (a SECOND pack, separate from the models)
     minecraft-version: "26.3"     # the shaders are written for this client version only; other servers get the text HUD
+    # Radio, IdCards, SCP079 and Intercom build their text shader on top of this plugin's. The HUD pack is SENT with
+    # the most complete of those shaders (pack/SuperbVehicles-hud-served.zip), so their HUDs and captions keep working
+    # when this pack ends up above theirs. With pack.host.mode: url, upload that file as hud-url.
+    adopt-siblings: true
+    adopt-from:                   # relative to plugins/, most complete first
+      - Intercom/Intercom-pack.zip
+      - SCP079/SCP079-pack.zip
+      - IdCards/idcards-pack.zip
+      - Radio/radio-pack.zip
   scale: 1.0                      # default scale of both profiles
   profiles:                       # placement in GUI pixels (scales with the GUI scale like the vanilla HUD)
     ground:                       # wheeled, tracked, boats

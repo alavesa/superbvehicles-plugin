@@ -111,6 +111,7 @@ public final class Items {
                 double amount = plugin.cfg("items.repair-amount", 100);
                 double before = v.health;
                 v.health = Math.min(v.maxHealth(), v.health + amount);
+                v.parts.repair();
                 if (!creative) hand.setAmount(hand.getAmount() - 1);
                 v.playSound("minecraft:block.anvil.use", 1f, 1.2f);
                 plugin.messages().send(p, "repaired", Messages.str("name", v.displayName()), Messages.num("amount", v.health - before));

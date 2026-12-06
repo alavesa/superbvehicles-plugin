@@ -253,6 +253,7 @@ public final class SeatManager implements Listener {
         plugin.network().wake(v);
         Player p = e.getPlayer();
         if (plugin.items().useOn(p, v)) return;              // fuel can / ammo crate / repair kit
+        if (v.parts.onClick(p, clicked)) return;             // a door, the hood or the trunk (0.9.0)
         Vehicle mine = plugin.vehicles().byPlayer(p);
         if (mine != null && mine != v) return;               // sitting in another vehicle
         if (p.isSneaking() && !p.isInsideVehicle()) { if (plugin.items().pickUp(p, v)) return; }

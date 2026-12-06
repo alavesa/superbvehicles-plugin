@@ -35,6 +35,7 @@ public final class SuperbVehiclesPlugin extends JavaPlugin {
     private fi.alavesa.superbvehicles.core.Items items;
     private fi.alavesa.superbvehicles.net.VehicleNetworkAndSleepManager network;
     private fi.alavesa.superbvehicles.seat.PassengerAndSafeDismountController passengers;
+    private Object firearmsBridge;   // SBVBallisticDamageBridge, held as Object: the class refers to Firearms' API and is loaded only when Firearms is there
 
     public static SuperbVehiclesPlugin get() { return instance; }
 
@@ -73,6 +74,7 @@ public final class SuperbVehiclesPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new fi.alavesa.superbvehicles.damage.DamageListener(this), this);
         getServer().getPluginManager().registerEvents(vehicles, this);
         getServer().getPluginManager().registerEvents(network, this);
+        hookFirearms();
         network.start();
         getLogger().info(network.bundling() ? "Vehicle packets are sent as one bundle per tick." : "Vehicle packets are sent unbundled.");
         new fi.alavesa.superbvehicles.command.SbvCommand(this).register();
@@ -82,6 +84,28 @@ public final class SuperbVehiclesPlugin extends JavaPlugin {
         persistence.load();
         getLogger().info("SuperbVehicles " + getPluginMeta().getVersion() + " enabled.");
     }
+
+    /**
+     * Firearms 0.38+ fires FirearmsVehicleHitEvent before damaging a vehicle; our bridge takes the hit over (decals,
+     * windows, tyres, engine, armour). The bridge class is only touched when the plugin is present: it names the Firearms
+     * API class in a handler signature, which without the Firearms jar is a NoClassDefFoundError at class load.
+     */
+    private void hookFirearms() {
+        org.bukkit.plugin.Plugin fa = getServer().getPluginManager().getPlugin("Firearms");
+        if (fa == null) { getLogger().info("Firearms not installed - bullets damage vehicles through its own fallback only (no bullet holes, windows, tyres)."); return; }
+        if (!getConfig().getBoolean("damage.firearms.enabled", true)) { getLogger().info("Firearms found but damage.firearms.enabled is false - not hooked."); return; }
+        try {
+            Class.forName("fi.alavesa.firearms.api.FirearmsVehicleHitEvent", false, fa.getClass().getClassLoader());
+            fi.alavesa.superbvehicles.damage.SBVBallisticDamageBridge bridge = new fi.alavesa.superbvehicles.damage.SBVBallisticDamageBridge(this);
+            getServer().getPluginManager().registerEvents(bridge, this);
+            firearmsBridge = bridge;
+            getLogger().info("Firearms " + fa.getPluginMeta().getVersion() + " hooked: bullets that strike a vehicle go through the ballistic bridge (bullet holes, windows, tyres, engine, armour).");
+        } catch (ClassNotFoundException | NoClassDefFoundError e) {
+            getLogger().warning("Firearms " + fa.getPluginMeta().getVersion() + " has no FirearmsVehicleHitEvent (needs Firearms 0.38+) - bullets use its plain vehicle damage.");
+        }
+    }
+
+    public boolean firearmsHooked() { return firearmsBridge != null; }
 
     /** Static physics settings read by the pure models (call before vehicle types / physics are created). */
     public void applyPhysicsDefaults() {

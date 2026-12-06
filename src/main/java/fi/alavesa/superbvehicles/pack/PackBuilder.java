@@ -110,6 +110,7 @@ public final class PackBuilder {
             } catch (Exception ex) { warnings.add(p + ": " + ex.getMessage()); }
         }
         for (String u : UTILITY_ITEMS) icon(models, u, u.replace('_', ' '), u, 0xE8A33D);
+        decals();
         // sounds: models/sounds/*.ogg -> superbvehicles:<name>
         File soundsDir = new File(models, "sounds");
         File[] oggs = soundsDir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".ogg"));
@@ -198,6 +199,21 @@ public final class PackBuilder {
     }
 
     public static String iconModel(String model) { return Keys.NS + ":" + CompositeBuilder.path(model) + "_icon"; }
+
+    /** Item model id of the bullet-hole decal quad (0.9.0). */
+    public static final String DECAL_BULLET_HOLE = Keys.NS + ":decals/bullet_hole";
+
+    /** Damage decals: a flat quad with a generated bullet-hole texture (models/decals/bullet_hole.png overrides it). */
+    private void decals() throws IOException {
+        File custom = new File(new File(modelsDir(), "decals"), "bullet_hole.png");
+        byte[] png = custom.isFile() ? Files.readAllBytes(custom.toPath()) : DamageTextures.bulletHole();
+        files.put("assets/" + Keys.NS + "/textures/item/decals/bullet_hole.png", png);
+        put("assets/" + Keys.NS + "/models/item/decals/bullet_hole.json", DamageTextures.decalModel(Keys.NS + ":item/decals/bullet_hole"));
+        JsonObject item = new JsonObject(), mm = new JsonObject();
+        mm.addProperty("type", "minecraft:model"); mm.addProperty("model", Keys.NS + ":item/decals/bullet_hole");
+        item.add("model", mm);
+        put("assets/" + Keys.NS + "/items/decals/bullet_hole.json", GSON.toJson(item));
+    }
 
     /** HUD font superbvehicles:hud - bar glyphs: U+E000..E00A health (green), U+E010..E01A fuel (orange), U+E020..E02A ammo (blue). */
     private void hudFont() throws IOException {
