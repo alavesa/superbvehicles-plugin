@@ -9,8 +9,9 @@ public final class Sched {
     private final Plugin plugin;
     public Sched(Plugin plugin) { this.plugin = plugin; }
 
-    public void run(Runnable r) { plugin.getServer().getGlobalRegionScheduler().execute(plugin, r); }
-    public void later(long ticks, Runnable r) { plugin.getServer().getGlobalRegionScheduler().runDelayed(plugin, t -> r.run(), Math.max(1, ticks)); }
+    /** No-op once the plugin is disabled: an async job that finishes during shutdown must not throw IllegalPluginAccessException. */
+    public void run(Runnable r) { if (!plugin.isEnabled()) return; plugin.getServer().getGlobalRegionScheduler().execute(plugin, r); }
+    public void later(long ticks, Runnable r) { if (!plugin.isEnabled()) return; plugin.getServer().getGlobalRegionScheduler().runDelayed(plugin, t -> r.run(), Math.max(1, ticks)); }
     public io.papermc.paper.threadedregions.scheduler.ScheduledTask repeat(long delay, long period, Runnable r) { return plugin.getServer().getGlobalRegionScheduler().runAtFixedRate(plugin, t -> r.run(), Math.max(1, delay), Math.max(1, period)); }
     public void async(Runnable r) { plugin.getServer().getAsyncScheduler().runNow(plugin, t -> r.run()); }
     public void asyncThen(Runnable work, Consumer<Throwable> onMain) {

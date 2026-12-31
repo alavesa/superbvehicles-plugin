@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.1 - 2026-12-30
+
+### Fixed
+- **Every `/sbv spawn <type>` (and vehicle items placed from the hand) failed with an NPE** - 21 of 21 types. Root cause:
+  `Vehicle` created its `VehiclePartState` in a FIELD INITIALIZER (`Vehicle.java:80`), which runs before the
+  constructor body assigns `Vehicle.plugin` (`Vehicle.java:103`); `VehiclePartState` copied `v.plugin` (null) and
+  `rigBound` (`VehiclePartState.java:143`) dereferenced it. It now reads the plugin from the vehicle when used.
+  Found by joining a real `ServerPlayer` to a test server and running every `/sbv` subcommand as a player; the console
+  never showed it because console spawns need coordinates and nobody had spawned anything.
+- The Maven/Gradle build pointed at a Firearms 0.38.0 jar that no longer exists; it now defaults to 0.45.0.
+
+### Added
+- Every command runs inside a guard: an unexpected exception is logged with its stack trace and the sender gets
+  `SuperbVehicles error: <class>: <message> (see console)` instead of "Unhandled exception executing ...".
+- Unknown vehicle ids list the ids that exist. `/sbv selftest` spawns and removes every type and reports each.
+- Start-up steps that are not needed for commands (pack host, Firearms hook, network, pack build, saved vehicles) can
+  no longer take the plugin down: failure is logged and `/sbv` stays registered.
+- **PackCombiner pipeline**: with PackCombiner installed the pack zip is registered as source `superbvehicles`
+  (priority 400) and the shader HUD base zip as `superbvehicles-hud` (410); own player pushes and the extra `self` port
+  are skipped (`pack.host.defer-to-packcombiner`, default true; per send, so it falls back when PackCombiner stops);
+  the combined pack's load result drives the shader HUD choice. Not client-verified.
+
 ## 0.9.0 - 2026-12-06
 
 Not verified on a real client yet: everything visual below (holes, cracked glass, swinging doors, flying debris,

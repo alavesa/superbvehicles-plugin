@@ -10,6 +10,10 @@ dependencies:
       # CCTV and the shader HUD replace the same vanilla text shader: CCTV loads first so its pack can be merged in
       load: BEFORE
       required: false
+    PackCombiner:
+      # PackCombiner loads first so its service is there when our pack host starts; without it everything below stays as before
+      load: BEFORE
+      required: false
     Firearms:
       # paper-plugin.yml's "softdepend": Firearms 0.38+ fires FirearmsVehicleHitEvent, our ballistic bridge listens to it;
       # without Firearms the plugin loads all the same (the bridge class is never touched)

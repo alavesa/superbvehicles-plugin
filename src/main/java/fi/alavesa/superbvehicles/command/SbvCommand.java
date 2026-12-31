@@ -1,10 +1,12 @@
 package fi.alavesa.superbvehicles.command;
 
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import fi.alavesa.superbvehicles.SuperbVehiclesPlugin;
 import fi.alavesa.superbvehicles.bbmodel.BbModel;
@@ -47,74 +49,116 @@ public final class SbvCommand {
 
     private LiteralArgumentBuilder<CommandSourceStack> build() {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("sbv");
-        root.requires(s -> true).executes(c -> { help(c.getSource().getSender()); return 1; });
+        root.requires(s -> true).executes(guard(c -> { help(c.getSource().getSender()); return 1; }));
         root.then(admin(Commands.literal("give"))
-            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(c -> give(c, null, 1))
-                .then(Commands.argument("player", StringArgumentType.word()).suggests(playerNames()).executes(c -> give(c, StringArgumentType.getString(c, "player"), 1))
-                    .then(Commands.argument("amount", IntegerArgumentType.integer(1, 64)).executes(c -> give(c, StringArgumentType.getString(c, "player"), IntegerArgumentType.getInteger(c, "amount")))))));
+            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(guard(c -> give(c, null, 1)))
+                .then(Commands.argument("player", StringArgumentType.word()).suggests(playerNames()).executes(guard(c -> give(c, StringArgumentType.getString(c, "player"), 1)))
+                    .then(Commands.argument("amount", IntegerArgumentType.integer(1, 64)).executes(guard(c -> give(c, StringArgumentType.getString(c, "player"), IntegerArgumentType.getInteger(c, "amount"))))))));
         root.then(admin(Commands.literal("spawn"))
-            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(this::spawn)
-                .then(Commands.argument("x", DoubleArgumentType.doubleArg()).then(Commands.argument("y", DoubleArgumentType.doubleArg()).then(Commands.argument("z", DoubleArgumentType.doubleArg()).executes(this::spawn))))));
-        root.then(admin(Commands.literal("remove")).executes(c -> remove(c, 0)).then(Commands.argument("radius", DoubleArgumentType.doubleArg(0, 500)).executes(c -> remove(c, DoubleArgumentType.getDouble(c, "radius")))));
-        root.then(admin(Commands.literal("removeall")).executes(c -> removeAll(c, null)).then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(c -> removeAll(c, StringArgumentType.getString(c, "type")))));
-        root.then(admin(Commands.literal("list")).executes(this::list));
-        root.then(admin(Commands.literal("info")).executes(this::info));
-        root.then(admin(Commands.literal("repair")).executes(c -> repair(c, -1)).then(Commands.argument("amount", DoubleArgumentType.doubleArg(0)).executes(c -> repair(c, DoubleArgumentType.getDouble(c, "amount")))));
-        root.then(admin(Commands.literal("refuel")).executes(c -> refuel(c, -1)).then(Commands.argument("amount", DoubleArgumentType.doubleArg(0)).executes(c -> refuel(c, DoubleArgumentType.getDouble(c, "amount")))));
-        root.then(admin(Commands.literal("ammo")).executes(this::ammo));
-        root.then(admin(Commands.literal("skin")).then(Commands.argument("skin", StringArgumentType.word()).executes(this::skin)));
-        root.then(admin(Commands.literal("lock")).executes(c -> lock(c, true)));
-        root.then(admin(Commands.literal("unlock")).executes(c -> lock(c, false)));
-        root.then(admin(Commands.literal("tp")).then(Commands.argument("id", StringArgumentType.word()).executes(this::tp)));
-        root.then(admin(Commands.literal("reload")).executes(this::reload));
-        root.then(admin(Commands.literal("pack")).executes(c -> { packStatus(c.getSource().getSender()); return 1; })
-            .then(Commands.literal("rebuild").executes(this::packRebuild))
-            .then(Commands.literal("send").executes(this::packSend))
-            .then(Commands.literal("url").executes(this::packUrl)));
-        root.then(admin(Commands.literal("import")).then(Commands.argument("file", StringArgumentType.greedyString()).suggests(bbFiles()).executes(this::importModel)));
+            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(guard(this::spawn))
+                .then(Commands.argument("x", DoubleArgumentType.doubleArg()).then(Commands.argument("y", DoubleArgumentType.doubleArg()).then(Commands.argument("z", DoubleArgumentType.doubleArg()).executes(guard(this::spawn)))))));
+        root.then(admin(Commands.literal("remove")).executes(guard(c -> remove(c, 0))).then(Commands.argument("radius", DoubleArgumentType.doubleArg(0, 500)).executes(guard(c -> remove(c, DoubleArgumentType.getDouble(c, "radius"))))));
+        root.then(admin(Commands.literal("removeall")).executes(guard(c -> removeAll(c, null))).then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(guard(c -> removeAll(c, StringArgumentType.getString(c, "type"))))));
+        root.then(admin(Commands.literal("list")).executes(guard(this::list)));
+        root.then(admin(Commands.literal("info")).executes(guard(this::info)));
+        root.then(admin(Commands.literal("repair")).executes(guard(c -> repair(c, -1))).then(Commands.argument("amount", DoubleArgumentType.doubleArg(0)).executes(guard(c -> repair(c, DoubleArgumentType.getDouble(c, "amount"))))));
+        root.then(admin(Commands.literal("refuel")).executes(guard(c -> refuel(c, -1))).then(Commands.argument("amount", DoubleArgumentType.doubleArg(0)).executes(guard(c -> refuel(c, DoubleArgumentType.getDouble(c, "amount"))))));
+        root.then(admin(Commands.literal("ammo")).executes(guard(this::ammo)));
+        root.then(admin(Commands.literal("skin")).then(Commands.argument("skin", StringArgumentType.word()).executes(guard(this::skin))));
+        root.then(admin(Commands.literal("lock")).executes(guard(c -> lock(c, true))));
+        root.then(admin(Commands.literal("unlock")).executes(guard(c -> lock(c, false))));
+        root.then(admin(Commands.literal("tp")).then(Commands.argument("id", StringArgumentType.word()).executes(guard(this::tp))));
+        root.then(admin(Commands.literal("reload")).executes(guard(this::reload)));
+        root.then(admin(Commands.literal("pack")).executes(guard(c -> { packStatus(c.getSource().getSender()); return 1; }))
+            .then(Commands.literal("rebuild").executes(guard(this::packRebuild)))
+            .then(Commands.literal("send").executes(guard(this::packSend)))
+            .then(Commands.literal("url").executes(guard(this::packUrl))));
+        root.then(admin(Commands.literal("import")).then(Commands.argument("file", StringArgumentType.greedyString()).suggests(bbFiles()).executes(guard(this::importModel))));
         root.then(admin(Commands.literal("debug"))
-            .then(Commands.literal("hitboxes").executes(c -> debug(c, "hitboxes")))
-            .then(Commands.literal("physics").executes(c -> debug(c, "physics")))
-            .then(Commands.literal("seats").executes(c -> debug(c, "seats")))
-            .then(Commands.literal("perf").executes(c -> debug(c, "perf")))
-            .then(Commands.literal("drive").then(Commands.argument("seconds", DoubleArgumentType.doubleArg(0.05, 120)).executes(c -> autopilot(c, 1))
-                .then(Commands.argument("throttle", DoubleArgumentType.doubleArg(-1, 1)).executes(c -> autopilot(c, DoubleArgumentType.getDouble(c, "throttle")))))));
+            .then(Commands.literal("hitboxes").executes(guard(c -> debug(c, "hitboxes"))))
+            .then(Commands.literal("physics").executes(guard(c -> debug(c, "physics"))))
+            .then(Commands.literal("seats").executes(guard(c -> debug(c, "seats"))))
+            .then(Commands.literal("perf").executes(guard(c -> debug(c, "perf"))))
+            .then(Commands.literal("drive").then(Commands.argument("seconds", DoubleArgumentType.doubleArg(0.05, 120)).executes(guard(c -> autopilot(c, 1)))
+                .then(Commands.argument("throttle", DoubleArgumentType.doubleArg(-1, 1)).executes(guard(c -> autopilot(c, DoubleArgumentType.getDouble(c, "throttle"))))))));
         root.then(admin(Commands.literal("item"))
-            .then(Commands.literal("fuel").executes(c -> utility(c, "fuel_can")))
-            .then(Commands.literal("ammo").executes(c -> utility(c, "ammo_crate")))
-            .then(Commands.literal("repair").executes(c -> utility(c, "repair_kit"))));
-        root.then(Commands.literal("seat").then(Commands.argument("number", IntegerArgumentType.integer(1, 32)).executes(this::seat)));
+            .then(Commands.literal("fuel").executes(guard(c -> utility(c, "fuel_can"))))
+            .then(Commands.literal("ammo").executes(guard(c -> utility(c, "ammo_crate"))))
+            .then(Commands.literal("repair").executes(guard(c -> utility(c, "repair_kit")))));
+        root.then(admin(Commands.literal("selftest")).executes(guard(this::selftest)));
+        root.then(Commands.literal("seat").then(Commands.argument("number", IntegerArgumentType.integer(1, 32)).executes(guard(this::seat))));
         LiteralArgumentBuilder<CommandSourceStack> hud = Commands.literal("hud");
-        hud.executes(this::hudStatus);
-        for (String m : new String[]{"shader", "text", "off"}) hud.then(Commands.literal(m).executes(c -> hudMode(c, m)));
-        hud.then(Commands.literal("units").then(Commands.literal("kmh").executes(c -> hudUnits(c, false))).then(Commands.literal("mph").executes(c -> hudUnits(c, true))));
+        hud.executes(guard(this::hudStatus));
+        for (String m : new String[]{"shader", "text", "off"}) hud.then(Commands.literal(m).executes(guard(c -> hudMode(c, m))));
+        hud.then(Commands.literal("units").then(Commands.literal("kmh").executes(guard(c -> hudUnits(c, false)))).then(Commands.literal("mph").executes(guard(c -> hudUnits(c, true)))));
         root.then(hud);
-        root.then(Commands.literal("camera").executes(c -> camera(c, null))
-            .then(Commands.literal("chase").executes(c -> camera(c, true)))
-            .then(Commands.literal("cockpit").executes(c -> camera(c, false)))
-            .then(Commands.literal("zoom").then(Commands.argument("percent", IntegerArgumentType.integer(10, 1000)).executes(c -> {
+        root.then(Commands.literal("camera").executes(guard(c -> camera(c, null)))
+            .then(Commands.literal("chase").executes(guard(c -> camera(c, true))))
+            .then(Commands.literal("cockpit").executes(guard(c -> camera(c, false))))
+            .then(Commands.literal("zoom").then(Commands.argument("percent", IntegerArgumentType.integer(10, 1000)).executes(guard(c -> {
                 Player p = player(c); if (p == null) return 0;
                 double z = plugin.camera().setZoom(p, IntegerArgumentType.getInteger(c, "percent") / 100.0);
                 plugin.messages().send(p, "camera-zoom", Messages.num("percent", Math.round(z * 100)));
-                return 1; }))));
+                return 1; })))));
         root.then(admin(Commands.literal("seatoffset"))
-            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(c -> seatOffsetShow(c, null))
-                .then(Commands.argument("seat", StringArgumentType.word()).suggests(seatNames()).executes(c -> seatOffsetShow(c, StringArgumentType.getString(c, "seat")))
-                    .then(Commands.literal("reset").executes(c -> seatOffsetSet(c, 0, 0, 0, false)))
+            .then(Commands.argument("type", StringArgumentType.word()).suggests(typeIds()).executes(guard(c -> seatOffsetShow(c, null)))
+                .then(Commands.argument("seat", StringArgumentType.word()).suggests(seatNames()).executes(guard(c -> seatOffsetShow(c, StringArgumentType.getString(c, "seat"))))
+                    .then(Commands.literal("reset").executes(guard(c -> seatOffsetSet(c, 0, 0, 0, false))))
                     .then(Commands.literal("add").then(Commands.argument("right", DoubleArgumentType.doubleArg(-8, 8)).then(Commands.argument("up", DoubleArgumentType.doubleArg(-8, 8)).then(Commands.argument("forward", DoubleArgumentType.doubleArg(-8, 8))
-                        .executes(c -> seatOffsetSet(c, DoubleArgumentType.getDouble(c, "right"), DoubleArgumentType.getDouble(c, "up"), DoubleArgumentType.getDouble(c, "forward"), true))))))
+                        .executes(guard(c -> seatOffsetSet(c, DoubleArgumentType.getDouble(c, "right"), DoubleArgumentType.getDouble(c, "up"), DoubleArgumentType.getDouble(c, "forward"), true)))))))
                     .then(Commands.argument("right", DoubleArgumentType.doubleArg(-8, 8)).then(Commands.argument("up", DoubleArgumentType.doubleArg(-8, 8)).then(Commands.argument("forward", DoubleArgumentType.doubleArg(-8, 8))
-                        .executes(c -> seatOffsetSet(c, DoubleArgumentType.getDouble(c, "right"), DoubleArgumentType.getDouble(c, "up"), DoubleArgumentType.getDouble(c, "forward"), false))))))));
+                        .executes(guard(c -> seatOffsetSet(c, DoubleArgumentType.getDouble(c, "right"), DoubleArgumentType.getDouble(c, "up"), DoubleArgumentType.getDouble(c, "forward"), false)))))))));
         return root;
     }
 
-    private LiteralArgumentBuilder<CommandSourceStack> admin(LiteralArgumentBuilder<CommandSourceStack> b) { return b.requires(s -> s.getSender().hasPermission("superbvehicles.admin")); }
+
+    /**
+     * Every command runs inside this: an unexpected exception is logged with its full stack trace and the sender gets one
+     * readable line instead of the vanilla "Unhandled exception executing ..." (0.9.0: every /sbv spawn died with an NPE).
+     */
+    private Command<CommandSourceStack> guard(Command<CommandSourceStack> inner) {
+        return ctx -> {
+            if (denied(ctx)) return 0;
+            try { return inner.run(ctx); }
+            catch (CommandSyntaxException e) { throw e; }
+            catch (RuntimeException | LinkageError e) {
+                plugin.getLogger().log(java.util.logging.Level.SEVERE, "/" + ctx.getInput() + " failed for " + ctx.getSource().getSender().getName(), e);
+                ctx.getSource().getSender().sendMessage(Component.text("SuperbVehicles error: " + e.getClass().getSimpleName() + ": " + e.getMessage() + " (see console)", NamedTextColor.RED));
+                return 0;
+            }
+        };
+    }
+
+    /** "Unknown vehicle type x" plus the ids that exist. */
+    private void unknownType(CommandContext<CommandSourceStack> c, String id) {
+        plugin.messages().send(sender(c), "unknown-type", Messages.str("type", id));
+        sender(c).sendMessage(Component.text("Available: " + String.join(", ", new java.util.TreeSet<>(plugin.types().ids())), NamedTextColor.GRAY));
+    }
+
+    /** Sub-commands every player may use; everything else needs superbvehicles.admin (checked in {@link #guard}). */
+    private static final java.util.Set<String> PUBLIC_SUBS = java.util.Set.of("hud", "camera", "seat");
+
+    /**
+     * Admin sub-commands stay VISIBLE in the command tree: hiding them with requires() made the vanilla parser answer
+     * "Unknown or incomplete command" / "Incorrect argument" to every player without superbvehicles.admin (not op, or op
+     * without the permission under a permissions plugin) - to the player it looked like /sbv was broken. The permission
+     * is checked when the command runs, with a message that names it.
+     */
+    private LiteralArgumentBuilder<CommandSourceStack> admin(LiteralArgumentBuilder<CommandSourceStack> b) { return b; }
+
+    private boolean denied(CommandContext<CommandSourceStack> ctx) {
+        String[] t = ctx.getInput().trim().split("\\s+");
+        String sub = t.length > 1 ? t[1].toLowerCase(Locale.ROOT) : "";
+        if (sub.isEmpty() || PUBLIC_SUBS.contains(sub) || ctx.getSource().getSender().hasPermission("superbvehicles.admin")) return false;
+        ctx.getSource().getSender().sendMessage(Component.text("You need the permission superbvehicles.admin for /sbv " + sub + ".", NamedTextColor.RED));
+        return true;
+    }
 
     private void help(CommandSender s) {
         s.sendMessage(Component.text("SuperbVehicles " + plugin.getPluginMeta().getVersion(), NamedTextColor.GOLD));
         s.sendMessage(Component.text("/sbv give <type> [player] [amount] | spawn <type> [x y z] | remove [radius] | removeall [type] | list | info", NamedTextColor.GRAY));
         s.sendMessage(Component.text("/sbv repair [n] | refuel [n] | ammo | skin <name> | lock | unlock | tp <id> | seat <n> | hud [shader|text|off|units kmh|mph] | camera [chase|cockpit|zoom <%>] | seatoffset <type> <seat> <r> <u> <f>", NamedTextColor.GRAY));
-        s.sendMessage(Component.text("/sbv reload | pack [rebuild|send|url] | import <file.bbmodel> | item fuel|ammo|repair | debug hitboxes|physics|seats|perf", NamedTextColor.GRAY));
+        s.sendMessage(Component.text("/sbv reload | pack [rebuild|send|url] | import <file.bbmodel> | item fuel|ammo|repair | debug hitboxes|physics|seats|perf | selftest", NamedTextColor.GRAY));
     }
 
     /** /sbv camera [chase|cockpit]: no argument toggles. Takes effect at once, also mid-flight. */
@@ -148,9 +192,37 @@ public final class SbvCommand {
         return v;
     }
 
+    /** /sbv selftest: spawn and remove every vehicle type in the sender's world (console: the first world's spawn), one result line per type. */
+    private int selftest(CommandContext<CommandSourceStack> c) {
+        Player p = player(c);
+        org.bukkit.World w = p != null ? p.getWorld() : Bukkit.getWorlds().get(0);
+        Location base = p != null ? p.getLocation() : w.getSpawnLocation();
+        sender(c).sendMessage(Component.text("SuperbVehicles self-test: " + plugin.types().ids().size() + " type(s) in " + w.getName(), NamedTextColor.GOLD));
+        int ok = 0, bad = 0;
+        for (String id : new java.util.TreeSet<>(plugin.types().ids())) {
+            VehicleType t = plugin.types().get(id);
+            Vehicle v = null;
+            try {
+                Location at = base.clone().add(0, 3, 0);
+                v = plugin.vehicles().spawn(t, at, null);
+                if (v == null) throw new IllegalStateException("spawn returned null");
+                plugin.vehicles().remove(v, true);
+                ok++;
+                sender(c).sendMessage(Component.text("  OK    " + id, NamedTextColor.GREEN));
+            } catch (Throwable e) {
+                bad++;
+                plugin.getLogger().log(java.util.logging.Level.SEVERE, "self-test: spawning " + id + " failed", e);
+                sender(c).sendMessage(Component.text("  FAIL  " + id + ": " + e.getClass().getSimpleName() + ": " + e.getMessage(), NamedTextColor.RED));
+                if (v != null) { try { plugin.vehicles().remove(v, true); } catch (Throwable ignored) { } }
+            }
+        }
+        sender(c).sendMessage(Component.text("Self-test: " + ok + " ok, " + bad + " failed" + (bad > 0 ? " (stack traces in the console)" : "."), bad > 0 ? NamedTextColor.RED : NamedTextColor.GOLD));
+        return bad == 0 ? 1 : 0;
+    }
+
     private int give(CommandContext<CommandSourceStack> c, String playerName, int amount) {
         VehicleType t = plugin.types().get(StringArgumentType.getString(c, "type"));
-        if (t == null) { plugin.messages().send(sender(c), "unknown-type", Messages.str("type", StringArgumentType.getString(c, "type"))); return 0; }
+        if (t == null) { unknownType(c, StringArgumentType.getString(c, "type")); return 0; }
         Player to = playerName == null ? player(c) : Bukkit.getPlayerExact(playerName);
         if (to == null) { sender(c).sendMessage(Component.text("Player not found.", NamedTextColor.RED)); return 0; }
         to.getInventory().addItem(plugin.items().spawnItem(t, amount));
@@ -167,7 +239,7 @@ public final class SbvCommand {
 
     private int spawn(CommandContext<CommandSourceStack> c) {
         VehicleType t = plugin.types().get(StringArgumentType.getString(c, "type"));
-        if (t == null) { plugin.messages().send(sender(c), "unknown-type", Messages.str("type", StringArgumentType.getString(c, "type"))); return 0; }
+        if (t == null) { unknownType(c, StringArgumentType.getString(c, "type")); return 0; }
         Location at;
         Player p = player(c);
         try { at = new Location(c.getSource().getLocation().getWorld(), DoubleArgumentType.getDouble(c, "x"), DoubleArgumentType.getDouble(c, "y"), DoubleArgumentType.getDouble(c, "z")); if (p != null) at.setYaw(p.getLocation().getYaw()); }
@@ -193,7 +265,7 @@ public final class SbvCommand {
 
     private int removeAll(CommandContext<CommandSourceStack> c, String typeId) {
         VehicleType t = typeId == null ? null : plugin.types().get(typeId);
-        if (typeId != null && t == null) { plugin.messages().send(sender(c), "unknown-type", Messages.str("type", typeId)); return 0; }
+        if (typeId != null && t == null) { unknownType(c, typeId); return 0; }
         plugin.messages().send(sender(c), "removed", Messages.num("count", plugin.vehicles().removeAll(t)));
         return 1;
     }
@@ -308,7 +380,7 @@ public final class SbvCommand {
     /** /sbv seatoffset <type> [seat]: the seats of a type, their locators and offsets. */
     private int seatOffsetShow(CommandContext<CommandSourceStack> c, String seatKey) {
         VehicleType t = plugin.types().get(StringArgumentType.getString(c, "type"));
-        if (t == null) { plugin.messages().send(sender(c), "unknown-type", Messages.str("type", StringArgumentType.getString(c, "type"))); return 0; }
+        if (t == null) { unknownType(c, StringArgumentType.getString(c, "type")); return 0; }
         var rig = plugin.types().rigOf(t);
         for (int i = 0; i < t.seats.size(); i++) {
             VehicleType.Seat st = t.seats.get(i);
@@ -324,7 +396,7 @@ public final class SbvCommand {
     /** Set (or add to) a seat offset for every vehicle of the type, live, and save it to the type's YAML. */
     private int seatOffsetSet(CommandContext<CommandSourceStack> c, double r, double u, double f, boolean add) {
         VehicleType t = plugin.types().get(StringArgumentType.getString(c, "type"));
-        if (t == null) { plugin.messages().send(sender(c), "unknown-type", Messages.str("type", StringArgumentType.getString(c, "type"))); return 0; }
+        if (t == null) { unknownType(c, StringArgumentType.getString(c, "type")); return 0; }
         String key = StringArgumentType.getString(c, "seat");
         VehicleType.Seat st = findSeat(t, key);
         if (st == null) { sender(c).sendMessage(Component.text("No seat '" + key + "' on " + t.id + ".", NamedTextColor.RED)); return 0; }

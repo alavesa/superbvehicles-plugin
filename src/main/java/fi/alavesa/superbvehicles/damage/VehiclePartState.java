@@ -1,6 +1,5 @@
 package fi.alavesa.superbvehicles.damage;
 
-import fi.alavesa.superbvehicles.SuperbVehiclesPlugin;
 import fi.alavesa.superbvehicles.bbmodel.BbModel;
 import fi.alavesa.superbvehicles.bbmodel.BoneRole;
 import fi.alavesa.superbvehicles.bbmodel.Rig;
@@ -108,7 +107,6 @@ public final class VehiclePartState {
     public record BulletResult(String panel, String effect, double vehicleDamage) { }
 
     private final Vehicle v;
-    private final SuperbVehiclesPlugin plugin;
     private Rig rig;
     private final Map<String, Hinge> hinges = new LinkedHashMap<>();
     private final Map<String, Window> windows = new LinkedHashMap<>();
@@ -122,7 +120,8 @@ public final class VehiclePartState {
     private boolean passengers = true;
     private int sparkTick;
 
-    public VehiclePartState(Vehicle v) { this.v = v; this.plugin = v.plugin; }
+    /** Must NOT read v.plugin here: Vehicle builds this object in a field initializer, before its constructor has assigned the plugin (0.9.0 NPE on every spawn). */
+    public VehiclePartState(Vehicle v) { this.v = v; }
 
     public Map<String, Hinge> hinges() { return hinges; }
     public Map<String, Window> windows() { return windows; }
@@ -140,13 +139,13 @@ public final class VehiclePartState {
         hinges.clear(); windows.clear(); wheelContact.clear();
         clearDecals(); clearDebris(false);
         if (rig == null) return;
-        double openDoor = plugin.cfg("doors.open-angle", 65), openLid = plugin.cfg("doors.lid-angle", 45);
-        int swing = (int) plugin.cfg("doors.swing-ticks", 10);
+        double openDoor = v.plugin.cfg("doors.open-angle", 65), openLid = v.plugin.cfg("doors.lid-angle", 45);
+        int swing = (int) v.plugin.cfg("doors.swing-ticks", 10);
         double[] hullCenter = v.hitboxCenterPx;
         for (Rig.Panel pn : rig.panels) {
             if (pn.bone == null) continue;
             BoneRole role = v.type.boneRoles.getOrDefault(pn.bone.name.toLowerCase(Locale.ROOT), BoneRole.of(pn.bone.name));
-            if (role.hinged() && plugin.flag("doors.enabled", true)) {
+            if (role.hinged() && v.plugin.flag("doors.enabled", true)) {
                 Hinge h = new Hinge();
                 h.bone = pn.bone; h.panel = pn; h.role = role;
                 h.axis = PartMath.hingeAxis(role);
@@ -157,7 +156,7 @@ public final class VehiclePartState {
                 hinges.put(pn.bone.uuid, h);
             } else if (role == BoneRole.WINDOW) {
                 Window w = oldWindows.get(pn.bone.name.toLowerCase(Locale.ROOT));
-                if (w == null) { w = new Window(); w.health = plugin.cfg("damage.windows.health", 12); }
+                if (w == null) { w = new Window(); w.health = v.plugin.cfg("damage.windows.health", 12); }
                 w.bone = pn.bone; w.panel = pn;
                 windows.put(pn.bone.uuid, w);
             }
@@ -166,7 +165,7 @@ public final class VehiclePartState {
         VehicleRigidBodyPhysics rigid = rigid();
         int contacts = rigid != null ? rigid.contactCount() : Math.max(4, v.wheelLocators.size());
         TyreEngineState old = tyres;
-        tyres = new TyreEngineState(contacts, (int) plugin.cfg("damage.tyres.hits-to-puncture", 1));
+        tyres = new TyreEngineState(contacts, (int) v.plugin.cfg("damage.tyres.hits-to-puncture", 1));
         for (int i = 0; i < Math.min(old.wheels, contacts); i++) if (old.punctured(i)) tyres.hitWheel(i);
         tyres.hitEngine(old.engine());
         if (rigid != null) {
@@ -187,7 +186,7 @@ public final class VehiclePartState {
     // ------------------------------------------------------------------ entities
 
     public void spawnEntities() {
-        passengers = !plugin.getConfig().getString("render.mode", "passengers").equalsIgnoreCase("teleport");
+        passengers = !v.plugin.getConfig().getString("render.mode", "passengers").equalsIgnoreCase("teleport");
         for (Hinge h : hinges.values()) {
             if (h.click != null && h.click.isValid()) continue;
             if (h.part.broken()) continue;
@@ -195,10 +194,10 @@ public final class VehiclePartState {
             h.click = at.getWorld().spawn(at, Interaction.class, c -> {
                 c.setResponsive(true); c.setPersistent(false);
                 c.addScoreboardTag(Keys.TAG_ENTITY); c.addScoreboardTag(TAG_DOOR);
-                c.getPersistentDataContainer().set(plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
+                c.getPersistentDataContainer().set(v.plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
             });
         }
-        plugin.network().membershipChanged();
+        v.plugin.network().membershipChanged();
     }
 
     public void despawnEntities() {
@@ -231,7 +230,7 @@ public final class VehiclePartState {
             if (h.part.broken()) return true;
             boolean opening = h.part.state() == HingedPart.State.CLOSED || h.part.state() == HingedPart.State.CLOSING;
             h.part.toggle();
-            plugin.network().wake(v);
+            v.plugin.network().wake(v);
             String key = h.role == BoneRole.DOOR ? (opening ? "door-open" : "door-close") : (opening ? "lid-open" : "lid-close");
             v.playSound(v.type.sound(key, h.role == BoneRole.DOOR ? (opening ? "minecraft:block.iron_door.open" : "minecraft:block.iron_door.close") : (opening ? "minecraft:block.iron_trapdoor.open" : "minecraft:block.iron_trapdoor.close")), 0.8f, h.role == BoneRole.DOOR ? 1.1f : 0.9f);
             return true;
@@ -244,7 +243,7 @@ public final class VehiclePartState {
      * parts hidden, and the hood knocked crooked by engine damage.
      */
     public void applyDeltas(Map<String, Rig.BoneDelta> deltas) {
-        double dent = tyres.engine() > 0.3 ? plugin.cfg("damage.engine.hood-dent-degrees", 5) * (tyres.engine() - 0.3) / 0.7 : 0;
+        double dent = tyres.engine() > 0.3 ? v.plugin.cfg("damage.engine.hood-dent-degrees", 5) * (tyres.engine() - 0.3) / 0.7 : 0;
         for (Hinge h : hinges.values()) {
             Rig.BoneDelta d = deltas.computeIfAbsent(h.bone.uuid, k -> new Rig.BoneDelta());
             if (h.part.broken()) { d.hidden = true; continue; }
@@ -263,7 +262,7 @@ public final class VehiclePartState {
         Map<String, double[][]> cache = new HashMap<>();
         for (Hinge h : hinges.values()) h.part.tick();
         syncDoorBoxes(cache);
-        if (plugin.flag("doors.break-off.enabled", true)) sweepOpenParts(cache);
+        if (v.plugin.flag("doors.break-off.enabled", true)) sweepOpenParts(cache);
         tickDebris();
         updateDecals(cache);
         tyreAndEngineEffects(cache);
@@ -272,7 +271,7 @@ public final class VehiclePartState {
     private void syncDoorBoxes(Map<String, double[][]> cache) {
         for (Hinge h : hinges.values()) {
             if (h.click == null || !h.click.isValid()) continue;
-            if (h.part.broken()) { h.click.remove(); h.click = null; plugin.network().membershipChanged(); continue; }
+            if (h.part.broken()) { h.click.remove(); h.click = null; v.plugin.network().membershipChanged(); continue; }
             double[][] M = rig.world(h.bone, v.deltas, cache);
             double[] c = Mat.apply(M, h.panel.center()), half = h.panel.half();
             Vector3d w = v.pose.toWorld(c, v.type.scale);
@@ -292,8 +291,8 @@ public final class VehiclePartState {
      */
     private void sweepOpenParts(Map<String, double[][]> cache) {
         double speed = v.phys.horizontalSpeed();
-        if (speed < plugin.cfg("doors.break-off.min-speed", 8.0)) return;
-        VoxelSource src = plugin.vehicles().voxels(v.world);
+        if (speed < v.plugin.cfg("doors.break-off.min-speed", 8.0)) return;
+        VoxelSource src = v.plugin.vehicles().voxels(v.world);
         for (Hinge h : new ArrayList<>(hinges.values())) {
             if (!h.part.ajar()) continue;
             double[][] M = rig.world(h.bone, v.deltas, cache);
@@ -309,7 +308,7 @@ public final class VehiclePartState {
             Vector3d hit = null;
             for (Vector3d w : pts) if (PartMath.insideAnyBox(boxes, w.x, w.y, w.z)) { hit = w; break; }
             if (hit == null) {
-                List<Vehicle> near = plugin.vehicles().nearby(v.location(), v.reach() + 8);
+                List<Vehicle> near = v.plugin.vehicles().nearby(v.location(), v.reach() + 8);
                 outer:
                 for (Vehicle o : near) {
                     if (o == v || !o.spawned()) continue;
@@ -352,9 +351,9 @@ public final class VehiclePartState {
             ItemDisplay disp = v.world.spawn(at0, ItemDisplay.class, e -> {
                 e.setPersistent(false); e.setBillboard(Display.Billboard.FIXED); e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
                 e.setInterpolationDuration(1); e.setInterpolationDelay(0); e.setTeleportDuration(1);
-                e.setViewRange((float) plugin.cfg("render.view-range", 2.0));
+                e.setViewRange((float) v.plugin.cfg("render.view-range", 2.0));
                 e.addScoreboardTag(Keys.TAG_ENTITY); e.addScoreboardTag(TAG_DEBRIS);
-                e.getPersistentDataContainer().set(plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
+                e.getPersistentDataContainer().set(v.plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
                 e.setItemStack(item(part.itemModel.getOrDefault(v.skin, part.itemModel.get("default"))));
             });
             d.displays.add(disp);
@@ -375,16 +374,16 @@ public final class VehiclePartState {
         v.world.playSound(l, "minecraft:entity.item.break", SoundCategory.NEUTRAL, 1.0f, 0.6f);
         v.world.spawnParticle(Particle.CRIT, l, 24, 0.3, 0.3, 0.3, 0.3);
         v.world.spawnParticle(Particle.LAVA, l, 4, 0.2, 0.2, 0.2, 0.0);
-        plugin.network().wake(v);
-        plugin.network().membershipChanged();
-        for (Player p : v.occupants()) plugin.messages().actionBar(p, "part-torn-off", Messages.str("part", h.name().replace('_', ' ')));
+        v.plugin.network().wake(v);
+        v.plugin.network().membershipChanged();
+        for (Player p : v.occupants()) v.plugin.messages().actionBar(p, "part-torn-off", Messages.str("part", h.name().replace('_', ' ')));
     }
 
     /** Debris: gravity, a bounce or two on the blocks below, then it comes to rest and is gone (or becomes an item). */
     private void tickDebris() {
         if (debris.isEmpty()) return;
-        VoxelSource src = plugin.vehicles().voxels(v.world);
-        int lifetime = (int) (plugin.cfg("doors.break-off.debris-seconds", 6) * Units.TPS);
+        VoxelSource src = v.plugin.vehicles().voxels(v.world);
+        int lifetime = (int) (v.plugin.cfg("doors.break-off.debris-seconds", 6) * Units.TPS);
         for (Iterator<Debris> it = debris.iterator(); it.hasNext(); ) {
             Debris d = it.next();
             d.age++;
@@ -437,7 +436,7 @@ public final class VehiclePartState {
             disp.setTransformation(new Transformation(new Vector3f((float) tr.x, (float) tr.y, (float) tr.z), new Quaternionf(q[0], q[1], q[2], q[3]),
                 new Vector3f((float) (sc[0] * scale / part.k), (float) (sc[1] * scale / part.k), (float) (sc[2] * scale / part.k)), new Quaternionf(VehicleRenderer.ITEM_FLIP)));
         }
-        double size = plugin.cfg("damage.decals.size", 0.14);
+        double size = v.plugin.cfg("damage.decals.size", 0.14);
         for (Decal dc : d.decals) {
             if (dc.display == null || !dc.display.isValid()) continue;
             Vector3d w = Rd.transform(new Vector3d((dc.local[0] - d.center[0]) / 16 * scale, (dc.local[1] - d.center[1]) / 16 * scale, (dc.local[2] - d.center[2]) / 16 * scale)).add(d.pos);
@@ -453,13 +452,13 @@ public final class VehiclePartState {
 
     /** Debris is done: optionally an item that looks like the part, then the displays and decals go. */
     private void finish(Debris d, boolean drop) {
-        if (drop && plugin.flag("doors.break-off.drop-item", true) && !d.parts.isEmpty()) {
+        if (drop && v.plugin.flag("doors.break-off.drop-item", true) && !d.parts.isEmpty()) {
             Rig.Part part = d.parts.get(0);
             ItemStack it = item(part.itemModel.getOrDefault(v.skin, part.itemModel.get("default")));
             ItemMeta meta = it.getItemMeta();
-            meta.displayName(plugin.messages().get("salvage-item", Messages.str("name", v.displayName()), Messages.str("part", d.hinge.name().replace('_', ' '))).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
-            meta.getPersistentDataContainer().set(plugin.keys().itemKind, PersistentDataType.STRING, "salvage");
-            meta.getPersistentDataContainer().set(plugin.keys().itemType, PersistentDataType.STRING, v.type.id);
+            meta.displayName(v.plugin.messages().get("salvage-item", Messages.str("name", v.displayName()), Messages.str("part", d.hinge.name().replace('_', ' '))).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            meta.getPersistentDataContainer().set(v.plugin.keys().itemKind, PersistentDataType.STRING, "salvage");
+            meta.getPersistentDataContainer().set(v.plugin.keys().itemType, PersistentDataType.STRING, v.type.id);
             it.setItemMeta(meta);
             Location at = new Location(v.world, d.pos.x, d.pos.y + 0.2, d.pos.z);
             org.bukkit.entity.Item dropped = v.world.dropItem(at, it);
@@ -468,7 +467,7 @@ public final class VehiclePartState {
         for (ItemDisplay disp : d.displays) if (disp.isValid()) disp.remove();
         for (Decal dc : d.decals) if (dc.display != null && dc.display.isValid()) dc.display.remove();
         d.displays.clear(); d.decals.clear();
-        plugin.network().membershipChanged();
+        v.plugin.network().membershipChanged();
     }
 
     private void clearDebris(boolean drop) { for (Debris d : new ArrayList<>(debris)) finish(d, drop); debris.clear(); }
@@ -539,7 +538,7 @@ public final class VehiclePartState {
      */
     public BulletResult bullet(Player shooter, Vector3d point, Vector3d dir, double damage, double ap) {
         if (rig == null || !v.spawned()) return new BulletResult("-", "no rig", 0);
-        plugin.network().wake(v);
+        v.plugin.network().wake(v);
         Vector3d d = new Vector3d(dir);
         if (d.lengthSquared() < 1e-9) d.set(v.pose.forward().negate()); else d.normalize();
         double back = v.reach() + 2;
@@ -567,16 +566,16 @@ public final class VehiclePartState {
         Window w = panel.bone == null ? null : windows.get(panel.bone.uuid);
         if (w != null) {
             effect = windowHit(w, damage, at);
-            factor = plugin.cfg("damage.windows.pass-through", 0.5);
+            factor = v.plugin.cfg("damage.windows.pass-through", 0.5);
             if (w.stage < 2) addDecal(panel, at, normal);
         } else {
             addDecal(panel, at, normal);
-            if (role == BoneRole.WHEEL && plugin.flag("damage.tyres.enabled", true)) effect = wheelHit(panel, at);
-            else if (plugin.flag("damage.engine.enabled", true) && engineBay(panel, role, at)) effect = engineHit(damage, at);
+            if (role == BoneRole.WHEEL && v.plugin.flag("damage.tyres.enabled", true)) effect = wheelHit(panel, at);
+            else if (v.plugin.flag("damage.engine.enabled", true) && engineBay(panel, role, at)) effect = engineHit(damage, at);
             else effect = panel.name();
         }
-        double pen = ap * plugin.cfg("damage.firearms.ap-penetration-scale", 10);
-        double taken = plugin.damage().apply(v, damage * factor, DamageType.KINETIC, shooter, at, d, pen);
+        double pen = ap * v.plugin.cfg("damage.firearms.ap-penetration-scale", 10);
+        double taken = v.plugin.damage().apply(v, damage * factor, DamageType.KINETIC, shooter, at, d, pen);
         return new BulletResult(panel.name(), effect, taken);
     }
 
@@ -600,7 +599,7 @@ public final class VehiclePartState {
         Vector o = new Vector(origin.x, origin.y, origin.z), dv = new Vector(dir.x, dir.y, dir.z);
         for (Player p : v.occupants()) {
             if (p.getGameMode() == org.bukkit.GameMode.CREATIVE || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) continue;
-            if (plugin.camera().active(p)) continue;                     // chase view: the body floats behind the vehicle
+            if (v.plugin.camera().active(p)) continue;                     // chase view: the body floats behind the vehicle
             RayTraceResult r = p.getBoundingBox().rayTrace(o, dv, maxDist);
             if (r == null) continue;
             double dist = r.getHitPosition().distance(o);
@@ -622,14 +621,14 @@ public final class VehiclePartState {
         if (role != BoneRole.NONE && role != BoneRole.BODY) return false;
         double[] local = PartMath.worldToModelPx(v.pose, at, v.type.scale);          // model frame: forward = -Z
         double front = v.hitboxCenterPx[2] - v.hitboxHalfPx[2];
-        return local[2] < front + 2 * v.hitboxHalfPx[2] * plugin.cfg("damage.engine.front-share", 0.35) && local[1] > v.hitboxCenterPx[1] - v.hitboxHalfPx[1] * 0.2;
+        return local[2] < front + 2 * v.hitboxHalfPx[2] * v.plugin.cfg("damage.engine.front-share", 0.35) && local[1] > v.hitboxCenterPx[1] - v.hitboxHalfPx[1] * 0.2;
     }
 
     private String engineHit(double damage, Vector3d at) {
-        double share = plugin.cfg("damage.engine.damage-per-hit", 0.12) * Math.min(3, Math.max(0.3, damage / 10.0));
+        double share = v.plugin.cfg("damage.engine.damage-per-hit", 0.12) * Math.min(3, Math.max(0.3, damage / 10.0));
         tyres.hitEngine(share);
         v.world.spawnParticle(Particle.LARGE_SMOKE, at.x, at.y, at.z, 3, 0.1, 0.1, 0.1, 0.02);
-        if (tyres.engine() >= 1) { Player drv = v.driver(); if (drv != null) plugin.messages().actionBar(drv, "engine-damaged"); }
+        if (tyres.engine() >= 1) { Player drv = v.driver(); if (drv != null) v.plugin.messages().actionBar(drv, "engine-damaged"); }
         return String.format(Locale.ROOT, "engine %.0f%%", tyres.engine() * 100);
     }
 
@@ -641,7 +640,7 @@ public final class VehiclePartState {
             v.world.playSound(l, v.type.sound("tyre-burst", "minecraft:entity.generic.explode"), SoundCategory.NEUTRAL, 0.5f, 1.8f);
             v.world.playSound(l, "minecraft:block.fire.extinguish", SoundCategory.NEUTRAL, 0.8f, 0.8f);
             v.world.spawnParticle(Particle.CLOUD, l, 10, 0.2, 0.1, 0.2, 0.05);
-            Player drv = v.driver(); if (drv != null) plugin.messages().actionBar(drv, "tyre-blown");
+            Player drv = v.driver(); if (drv != null) v.plugin.messages().actionBar(drv, "tyre-blown");
             return "tyre " + idx + " punctured";
         }
         return "tyre " + idx + " hit";
@@ -656,7 +655,7 @@ public final class VehiclePartState {
             v.world.spawnParticle(Particle.BLOCK, l.getX(), l.getY(), l.getZ(), 30, 0.3, 0.3, 0.3, Material.GLASS.createBlockData());
             v.world.playSound(l, "minecraft:block.glass.break", SoundCategory.NEUTRAL, 1.0f, 1.0f);
             for (Iterator<Decal> it = decals.iterator(); it.hasNext(); ) { Decal dc = it.next(); if (dc.owner == w.bone) { if (dc.display != null) dc.display.remove(); it.remove(); } }
-            plugin.network().membershipChanged();
+            v.plugin.network().membershipChanged();
             return w.bone.name + " shattered";
         }
         if (w.stage == 0) {
@@ -674,8 +673,8 @@ public final class VehiclePartState {
 
     /** A bullet hole at {@code at} with surface normal {@code normal}, stored in the frame of the panel's owner bone. */
     public void addDecal(Rig.Panel panel, Vector3d at, Vector3d normal) {
-        if (!plugin.flag("damage.decals.enabled", true) || rig == null || !v.spawned()) return;
-        int max = (int) plugin.cfg("damage.decals.max-per-vehicle", 24);
+        if (!v.plugin.flag("damage.decals.enabled", true) || rig == null || !v.spawned()) return;
+        int max = (int) v.plugin.cfg("damage.decals.max-per-vehicle", 24);
         if (max <= 0) return;
         Map<String, double[][]> cache = new HashMap<>();
         double[][] M = panel.owner == null ? Mat.identity() : rig.world(panel.owner, v.deltas, cache);
@@ -690,18 +689,18 @@ public final class VehiclePartState {
         d.spin = random.nextDouble() * Math.PI * 2;
         d.debris = null;
         decals.addLast(d);
-        plugin.network().membershipChanged();
+        v.plugin.network().membershipChanged();
     }
 
     private ItemDisplay spawnDecalDisplay() {
         Location at = v.location();
         ItemDisplay disp = v.world.spawn(at, ItemDisplay.class, e -> {
             e.setPersistent(false); e.setBillboard(Display.Billboard.FIXED); e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-            e.setInterpolationDuration(plugin.network().interpolationTicks()); e.setInterpolationDelay(0); e.setTeleportDuration(plugin.network().teleportTicks());
-            e.setViewRange((float) plugin.cfg("render.view-range", 2.0));
+            e.setInterpolationDuration(v.plugin.network().interpolationTicks()); e.setInterpolationDelay(0); e.setTeleportDuration(v.plugin.network().teleportTicks());
+            e.setViewRange((float) v.plugin.cfg("render.view-range", 2.0));
             e.setRotation(0f, 0f);
             e.addScoreboardTag(Keys.TAG_ENTITY); e.addScoreboardTag(TAG_DECAL);
-            e.getPersistentDataContainer().set(plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
+            e.getPersistentDataContainer().set(v.plugin.keys().vehicleId, PersistentDataType.STRING, v.id.toString());
             e.setItemStack(item(PackBuilder.DECAL_BULLET_HOLE));
         });
         if (passengers && v.root != null && v.root.isValid()) v.root.addPassenger(disp);
@@ -715,8 +714,8 @@ public final class VehiclePartState {
     private void updateDecals(Map<String, double[][]> cache) {
         if (decals.isEmpty() || v.root == null) return;
         Matrix3d R = v.pose.rotation();
-        double scale = v.type.scale, size = plugin.cfg("damage.decals.size", 0.14);
-        float yOff = passengers ? (float) plugin.cfg("render.passenger-offset", 0.0) : 0f;
+        double scale = v.type.scale, size = v.plugin.cfg("damage.decals.size", 0.14);
+        float yOff = passengers ? (float) v.plugin.cfg("render.passenger-offset", 0.0) : 0f;
         Location rootLoc = v.root.getLocation();
         for (Decal d : decals) {
             if (d.display == null || !d.display.isValid()) continue;
@@ -746,11 +745,11 @@ public final class VehiclePartState {
     private void tyreAndEngineEffects(Map<String, double[][]> cache) {
         VehicleRigidBodyPhysics r = rigid();
         if (r != null) {
-            float drop = (float) plugin.cfg("damage.tyres.ride-drop", 0.18);
+            float drop = (float) v.plugin.cfg("damage.tyres.ride-drop", 0.18);
             float[] right = new float[r.contactCount()], fwd = new float[r.contactCount()];
             for (int i = 0; i < r.contactCount(); i++) { right[i] = r.contactRight(i); fwd[i] = r.contactForward(i); r.wheelDrop[i] = tyres.punctured(i) ? drop : 0; }
-            r.steerPull = (float) tyres.steerPull(right, fwd, plugin.cfg("damage.tyres.steer-pull", 8));
-            r.gripFactor = (float) tyres.gripFactor(plugin.cfg("damage.tyres.grip-loss", 0.3));
+            r.steerPull = (float) tyres.steerPull(right, fwd, v.plugin.cfg("damage.tyres.steer-pull", 8));
+            r.gripFactor = (float) tyres.gripFactor(v.plugin.cfg("damage.tyres.grip-loss", 0.3));
             if (tyres.anyPunctured() && Math.abs(v.phys.speed) > 2 && ++sparkTick % 2 == 0) {
                 Vector3d c = new Vector3d();
                 for (int i = 0; i < r.contactCount(); i++) {
@@ -761,7 +760,7 @@ public final class VehiclePartState {
                 }
             }
         }
-        if (tyres.engineSmoking() && plugin.flag("damage.engine.smoke", true) && v.age % 4 == 0) {
+        if (tyres.engineSmoking() && v.plugin.flag("damage.engine.smoke", true) && v.age % 4 == 0) {
             Vector3d at = null;
             for (Hinge h : hinges.values()) if (h.role == BoneRole.HOOD && !h.part.broken()) { at = v.pose.toWorld(Mat.apply(rig.world(h.bone, v.deltas, cache), h.panel.center()), v.type.scale); break; }
             if (at == null) at = v.pose.toWorld(new double[]{v.hitboxCenterPx[0], v.hitboxCenterPx[1] + v.hitboxHalfPx[1], v.hitboxCenterPx[2] - v.hitboxHalfPx[2] * 0.6}, v.type.scale);
@@ -777,7 +776,7 @@ public final class VehiclePartState {
         for (Hinge h : hinges.values()) h.part.repair();
         for (Window w : windows.values()) {
             boolean cracked = w.stage >= 1;
-            w.stage = 0; w.health = plugin.cfg("damage.windows.health", 12);
+            w.stage = 0; w.health = v.plugin.cfg("damage.windows.health", 12);
             if (cracked && rig != null) for (Rig.Part part : rig.parts) if (part.owner == w.bone) v.renderer.setPartModel(part.index, part.itemModel.getOrDefault(v.skin, part.itemModel.get("default")));
         }
         tyres.repair();
@@ -785,7 +784,7 @@ public final class VehiclePartState {
         if (r != null) { java.util.Arrays.fill(r.wheelDrop, 0); r.steerPull = 0; r.gripFactor = 1; }
         if (v.health >= v.maxHealth() - 1e-6) clearDecals();
         if (v.spawned()) spawnEntities();
-        plugin.network().wake(v);
+        v.plugin.network().wake(v);
     }
 
     /** One line for /sbv info and the debug tools. */

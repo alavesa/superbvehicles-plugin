@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /** SuperbVehicles: data-driven Blockbench vehicles. Boot order: config -> types -> pack build (async) -> host -> managers. */
@@ -68,20 +69,20 @@ public final class SuperbVehiclesPlugin extends JavaPlugin {
         camera = new fi.alavesa.superbvehicles.seat.ChaseCamera(this);
         persistence = new fi.alavesa.superbvehicles.core.Persistence(this);
         host = new PackHost(this);
-        host.start();
+        step("pack host", () -> host.start());
         getServer().getPluginManager().registerEvents(seats, this);
         getServer().getPluginManager().registerEvents(new fi.alavesa.superbvehicles.seat.InputListener(this), this);
         getServer().getPluginManager().registerEvents(new fi.alavesa.superbvehicles.damage.DamageListener(this), this);
         getServer().getPluginManager().registerEvents(vehicles, this);
         getServer().getPluginManager().registerEvents(network, this);
-        hookFirearms();
-        network.start();
+        step("Firearms hook", this::hookFirearms);
+        step("vehicle network", () -> network.start());
         getLogger().info(network.bundling() ? "Vehicle packets are sent as one bundle per tick." : "Vehicle packets are sent unbundled.");
         new fi.alavesa.superbvehicles.command.SbvCommand(this).register();
         fi.alavesa.superbvehicles.api.SuperbVehiclesAPI.init(this);
-        vehicles.start();
-        rebuildPack(null);
-        persistence.load();
+        step("vehicle manager", () -> vehicles.start());
+        step("pack build", () -> rebuildPack(null));
+        step("saved vehicles", () -> persistence.load());
         getLogger().info("SuperbVehicles " + getPluginMeta().getVersion() + " enabled.");
     }
 
@@ -110,6 +111,11 @@ public final class SuperbVehiclesPlugin extends JavaPlugin {
     /** Static physics settings read by the pure models (call before vehicle types / physics are created). */
     public void applyPhysicsDefaults() {
         fi.alavesa.superbvehicles.physics.WheeledVehicleController.Params.minStepHeight = Math.max(0, getConfig().getDouble("physics.min-step-height", 1.05));
+    }
+
+    /** A start-up step that must not take the commands down with it: failure is logged with its stack trace, the plugin stays up. */
+    private void step(String what, Runnable r) {
+        try { r.run(); } catch (Throwable t) { getLogger().log(Level.SEVERE, "Start-up step '" + what + "' failed - SuperbVehicles keeps running without it", t); }
     }
 
     @Override public void onDisable() {

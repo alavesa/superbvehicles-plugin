@@ -29,7 +29,10 @@ Permissions: `superbvehicles.admin` (all commands), `superbvehicles.use.<id>` (e
 `repair [amount]`, `refuel [amount]`, `ammo`, `skin <name>`, `lock`, `unlock`, `tp <id>`, `seat <n>`, `reload`,
 `pack [rebuild|send|url]`, `import <file.bbmodel>`, `item fuel|ammo|repair`,
 `debug hitboxes|physics|seats|perf`, `hud [shader|text|off|units kmh|mph]`, `camera [chase|cockpit]` (players: chase
-view on/off, no argument toggles). Aliases `/superbvehicles`, `/vehicle`. Tab completion everywhere.
+view on/off, no argument toggles), `selftest` (spawns and removes every type, one result line each). Aliases
+`/superbvehicles`, `/vehicle`. Tab completion everywhere. Everything except `hud`, `camera` and `seat` needs
+`superbvehicles.admin` (op by default; with a permissions plugin op alone may not be enough - a player without it is
+told which permission is missing).
 
 ## Controls
 
@@ -461,11 +464,25 @@ off the main thread; projectiles are capped (`weapons.max-projectiles`).
 Maven (used here, offline-capable): `mvn package` -> `target/SuperbVehicles-<version>.jar`. The Gradle Kotlin DSL
 build (`build.gradle.kts`) mirrors the pom but has not been run on the author's machine. Since 0.9.0 the build
 compiles against the Firearms jar for its `FirearmsVehicleHitEvent` (compile-only, never shaded: the class must be
-the one Firearms loads from its own jar): `../Firearms/target/Firearms-0.38.0.jar` by default, or
+the one Firearms loads from its own jar): `../Firearms/target/Firearms-0.45.0.jar` by default, or
 `-Dfirearms.jar=/path/to/Firearms.jar` (Gradle: `-PfirearmsJar=...`). `GenerateRoster` (test
 sources) regenerates the shipped placeholder models and `defaults-index.txt`.
 
+## With PackCombiner (0.9.1)
+
+With [PackCombiner](https://github.com/alavesa/packcombiner-plugin) installed this plugin hands its pack zip
+(`pack/SuperbVehicles-pack.zip`, source `superbvehicles`, priority 400) and the shader HUD base zip
+(`pack/SuperbVehicles-hud.zip`, source `superbvehicles-hud`, priority 410) to it after every build. PackCombiner merges
+the text shader hooks of all plugins itself, so the `-served` copy (our HUD plus the siblings' shaders) is not given to
+it. While PackCombiner delivers a good combined pack, `pack.host.defer-to-packcombiner: true` makes this plugin skip its own
+player push (checked on every send, so it pushes again if PackCombiner stops) and not open the `self` HTTP port. The
+combined pack's load result decides between shader and text HUD. Without PackCombiner nothing changes.
+
 ## Troubleshooting
+
+* **`/sbv spawn` (or placing a vehicle) says "Unhandled exception" / NPE in `VehiclePartState.rigBound`** (0.9.0 only,
+  every type): update to 0.9.1. `/sbv selftest` checks every type; any command that still hits an unexpected exception
+  logs its stack trace and tells the sender "SuperbVehicles error: ... (see console)".
 
 * **Purple/black or missing bodies**: the pack is not applied. Check `/sbv pack` (sha1, host status), the client log
   for "Error reading pack metadata" (pack format below 65 is rejected by 26.x clients - never lower `pack.min-format`),

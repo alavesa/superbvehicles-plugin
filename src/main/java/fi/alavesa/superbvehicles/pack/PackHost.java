@@ -96,7 +96,25 @@ public final class PackHost implements Listener {
     public boolean hudAvailable() { return !hudSha1.isEmpty() && hudZip().isFile() && !mode().equals("folder") && (!mode().equals("url") || !plugin.getConfig().getString("pack.host.hud-url", "").isBlank()); }
     public String sha1() { return sha1; }
 
+    private boolean deferredLogged;
+
+    /** True while PackCombiner delivers a good combined pack (and pack.host.defer-to-packcombiner is on): our own push is skipped. */
+    private boolean deferToCombiner() {
+        if (!plugin.getConfig().getBoolean("pack.host.defer-to-packcombiner", true) || !PackCombinerHook.handlingDelivery()) { deferredLogged = false; return false; }
+        if (!deferredLogged) { deferredLogged = true; plugin.getLogger().info("PackCombiner delivers the combined pack - not sending our own (pack.host.defer-to-packcombiner: false to send it anyway)."); }
+        return true;
+    }
+
+    /** Hand our zips to PackCombiner (no-op when it is absent). The HUD source is the BASE hud zip: PackCombiner merges the sibling shader blocks itself, the "-served" copy is only for our own delivery. */
+    void combinerSync() {
+        if (!PackCombinerHook.present()) return;
+        if (zip().isFile()) PackCombinerHook.register("superbvehicles", zip().toPath(), 400);
+        if (hudZip().isFile()) PackCombinerHook.register("superbvehicles-hud", hudZip().toPath(), 410); else PackCombinerHook.unregister("superbvehicles-hud");
+        PackCombinerHook.updated("superbvehicles", true);
+    }
+
     public void start() {
+        combinerSync();
         if (!enabled()) { plugin.getLogger().info("Pack host disabled (pack.host.enabled: false) - install pack/SuperbVehicles-pack.zip yourself."); return; }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         refreshHash();
@@ -126,6 +144,10 @@ public final class PackHost implements Listener {
 
     private void startServer() {
         if (server != null) return;
+        if (plugin.getConfig().getBoolean("pack.host.defer-to-packcombiner", true) && PackCombinerHook.present()) {
+            plugin.getLogger().info("Pack host: PackCombiner is installed - not opening port " + port() + " (it delivers one combined pack). pack.host.defer-to-packcombiner: false opens it anyway.");
+            return;
+        }
         if (port() == plugin.getServer().getPort()) { lastProblem = "pack.host.port " + port() + " is the Minecraft port - use pack.host.mode: same-port for that, or pick a free port."; plugin.getLogger().severe("Pack host NOT started: " + lastProblem); return; }
         try {
             server = HttpServer.create(new InetSocketAddress("0.0.0.0", port()), 8);
@@ -175,7 +197,7 @@ public final class PackHost implements Listener {
         } catch (Exception e) { lastProblem = "could not merge into " + target + ": " + e.getMessage(); plugin.getLogger().warning("Pack host: " + lastProblem); }
     }
 
-    public void stop() { if (siblingTask != null) { siblingTask.cancel(); siblingTask = null; } if (server != null) { server.stop(0); server = null; } if (samePort != null) { samePort.uninstall(); samePort = null; } }
+    public void stop() { PackCombinerHook.unregister("superbvehicles"); PackCombinerHook.unregister("superbvehicles-hud"); if (siblingTask != null) { siblingTask.cancel(); siblingTask = null; } if (server != null) { server.stop(0); server = null; } if (samePort != null) { samePort.uninstall(); samePort = null; } }
 
     public void refreshHash() {
         try { File f = zip(); sha1 = f.exists() ? HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(f.toPath()))) : ""; } catch (Exception e) { sha1 = ""; }
@@ -221,6 +243,7 @@ public final class PackHost implements Listener {
 
     public void send(Player p) {
         if (!enabled() || mode().equals("folder")) return;
+        if (deferToCombiner()) return;   // PackCombiner sends ONE combined pack that already holds ours (checked per send: falls back to our own push if it stops)
         if (sha1.isEmpty()) refreshHash();
         if (sha1.isEmpty()) return;
         String url = urlFor(p);
@@ -239,6 +262,7 @@ public final class PackHost implements Listener {
     /** Only the HUD pack, to a player who uses the shader HUD: after the served pack changed. */
     private void sendHud(Player p) {
         if (!enabled() || !hudAvailable() || !plugin.hud().wantsShaderPack(p)) return;
+        if (deferToCombiner()) return;
         String hudUrl = hudUrlFor(p);
         if (hudUrl == null) return;
         try {
@@ -250,6 +274,7 @@ public final class PackHost implements Listener {
     /** After a build: new hash, folder merge, re-send to everyone online. */
     public void packChanged() {
         refreshHash();
+        combinerSync();
         if (mode().equals("folder")) { mergeIntoFolder(); return; }
         for (Player p : plugin.getServer().getOnlinePlayers()) send(p);
     }
@@ -272,6 +297,13 @@ public final class PackHost implements Listener {
     }
 
     @EventHandler public void onStatus(PlayerResourcePackStatusEvent e) {
+        // PackCombiner delivers the shader HUD inside its one pack: its load result is the HUD pack's
+        if (e.getID() != null && e.getID().equals(PackCombinerHook.activePackId())) {
+            var st = e.getStatus();
+            if (st == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) plugin.hud().shaderPackStatus(e.getPlayer(), true, st.name());
+            else if (st != PlayerResourcePackStatusEvent.Status.ACCEPTED && st != PlayerResourcePackStatusEvent.Status.DOWNLOADED) plugin.hud().shaderPackStatus(e.getPlayer(), false, st.name());
+            return;
+        }
         if (e.getID() != null && e.getID().equals(HUD_PACK_ID)) {
             var st = e.getStatus();
             if (st == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) plugin.hud().shaderPackStatus(e.getPlayer(), true, st.name());

@@ -17,6 +17,7 @@ pack:
     prompt: "<gold>SuperbVehicles</gold> vehicle models"
     required: false
     join-delay-ticks: 20
+    defer-to-packcombiner: true   # with PackCombiner installed: no own player push (checked per send, so it falls back if PackCombiner stops) and no extra "self" port
 
 render:
   view-range: 2.0                 # ItemDisplay view range multiplier (1.0 = 64 blocks)
